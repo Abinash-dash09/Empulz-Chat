@@ -1,0 +1,98 @@
+services:
+  # ₹0 Free Stopgap: API-only web service (master hard-wires the in-memory Valkey shim).
+  # Switch plan from "free" to "starter" for always-on (no 15-min spin-down).
+  - type: web
+    name: empulz-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile.api
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health/livez
+    envVars:
+      - key: NODE_ENV
+        value: production
+
+      # Database (NOTE: DATABASE_MIGRATION_URL is intentionally NOT set —
+      # Dockerfile.api auto-runs migrate-prod.ts on boot when it is set.)
+      - key: DATABASE_URL
+        sync: false
+
+      # Origins & URLs
+      - key: WEB_ORIGIN
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: COOKIE_CROSS_DOMAIN
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: TRUST_PROXY
+        sync: false
+
+      # Auth & Encryption Secrets
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: APP_ENCRYPTION_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+
+      # Object Storage (use STORAGE_DRIVER=s3 with Cloudflare R2 / S3)
+      - key: STORAGE_DRIVER
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        sync: false
+
+      # Web Push (VAPID)
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
+
+      # OAuth & Integrations (optional)
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_REDIRECT_URI
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: GOOGLE_DRIVE_API_KEY
+        sync: false
+
+      # Media & AI (optional)
+      - key: GIPHY_API_KEY
+        sync: false
+      - key: TENOR_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: AI_API_KEY
+        sync: false
+
+      # Observability & Logging (optional)
+      - key: LOG_LEVEL
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_SERVICE_NAME
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
