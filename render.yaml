@@ -6,6 +6,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile.api
     dockerContext: .
+    region: singapore
     plan: free
     healthCheckPath: /health/livez
     envVars:
