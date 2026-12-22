@@ -9,9 +9,11 @@
 2. **Export existing Railway env vars** so you can paste them into Render (`sync: false` secrets).
 3. **Leave `DATABASE_MIGRATION_URL` unset on Render**: `Dockerfile.api` automatically runs `migrate-prod.ts` on boot whenever `DATABASE_MIGRATION_URL` is set, so omit it in Render to avoid running migrations on every cold start.
 
-## 2. Object Storage (Cloudflare R2)
+## 2. Object Storage (Stopgap vs. Cloudflare R2)
 
-Use `STORAGE_DRIVER=s3` with a **Cloudflare R2** bucket (`S3_REGION=auto`), because Render free instances have no persistent disk and local uploads would be lost on spin-down or redeploy.
+For tonight's emergency stopgap, `render.yaml` sets `STORAGE_DRIVER=local`. **Note:** Render free instances have no persistent disk, so any locally uploaded files vanish on every restart or 15-minute spin-down.
+
+When ready for persistent uploads, switch to `STORAGE_DRIVER=s3` with a **Cloudflare R2** bucket (`S3_REGION=auto`):
 
 Set these on `empulz-api` in Render:
 - `STORAGE_DRIVER=s3`

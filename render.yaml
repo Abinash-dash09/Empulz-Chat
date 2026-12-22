@@ -39,19 +39,11 @@ services:
       - key: TURNSTILE_SECRET_KEY
         sync: false
 
-      # Object Storage (use STORAGE_DRIVER=s3 with Cloudflare R2 / S3)
+      # Object Storage (emergency stopgap uses local disk — files vanish on restart/spin-down;
+      # switch to STORAGE_DRIVER=s3 and re-add S3_BUCKET, S3_ACCESS_KEY_ID,
+      # S3_SECRET_ACCESS_KEY, S3_ENDPOINT, S3_REGION when Cloudflare R2 is set up)
       - key: STORAGE_DRIVER
-        sync: false
-      - key: S3_BUCKET
-        sync: false
-      - key: S3_ACCESS_KEY_ID
-        sync: false
-      - key: S3_SECRET_ACCESS_KEY
-        sync: false
-      - key: S3_ENDPOINT
-        sync: false
-      - key: S3_REGION
-        sync: false
+        value: local
 
       # Web Push (VAPID)
       - key: VAPID_PUBLIC_KEY
