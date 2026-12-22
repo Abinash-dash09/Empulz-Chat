@@ -44,7 +44,23 @@ services:
       # switch to STORAGE_DRIVER=s3 and re-add S3_BUCKET, S3_ACCESS_KEY_ID,
       # S3_SECRET_ACCESS_KEY, S3_ENDPOINT, S3_REGION when Cloudflare R2 is set up)
       - key: STORAGE_DRIVER
-        value: local
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: LOGIN_DEMO_ENABLED
+        sync: false
+      - key: LOGIN_DEMO_ALLOW_PRODUCTION
+        sync: false
+      - key: AUTO_VERIFY_EMAIL
+        sync: false
 
       # Web Push (VAPID)
       - key: VAPID_PUBLIC_KEY
