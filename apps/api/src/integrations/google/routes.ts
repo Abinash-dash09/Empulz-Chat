@@ -11,11 +11,12 @@ import { createRequireAuth } from "../../auth/middleware.js";
 import { createBlockLoginDemoUserPreHandler } from "../../login-demo/guard.js"; // LOGIN-DEMO (removable)
 import { genericOkSchema, openApiDoc } from "../../openapi.js";
 import { withTenantContext } from "../../security/rls-context.js";
-import { exchangeCodeForTokens, getGoogleAuthUrl } from "./client.js";
+import { exchangeCodeForTokens, getGoogleAuthUrl, GoogleAuthExpiredError } from "./client.js";
 import { decryptOAuthToken, encryptOAuthToken } from "./crypto.js";
 import { syncUserCalendar } from "./sync-service.js";
 
 const GCAL_STATE_PREFIX = "gcal:";
+const ON_DEMAND_SYNC_COOLDOWN_MS = 60_000;
 
 const authUrlQuerySchema = z.object({
   workspaceId: z.string().uuid().optional(),
@@ -210,7 +211,7 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
   fastify,
   options,
 ) => {
-  const { db, config, fetchImpl } = options.deps;
+  const { db, valkey, config, fetchImpl } = options.deps;
   const pool = db as unknown as Pool;
   const requireAuth = createRequireAuth(db, config.JWT_ACCESS_SECRET);
   const blockLoginDemoUser = createBlockLoginDemoUserPreHandler(db);
@@ -409,6 +410,87 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
     },
   );
 
+  // Helper: sync user's Google Calendar at most once per minute per user
+  async function tryOnDemandSync(userId: string): Promise<{
+    connected: boolean;
+    accessExpired: boolean;
+    syncError: string | null;
+    lastSyncedAt: string | null;
+    rateLimited: boolean;
+  }> {
+    const conn = await withTenantContext(pool, { userId }, async (_tx, client) => {
+      const res = await client.query<{ id: string; last_synced_at: Date | null }>(
+        `SELECT id, last_synced_at
+         FROM user_calendar_connections
+         WHERE user_id = $1
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [userId],
+      );
+      return res.rows[0] ?? null;
+    });
+
+    if (!conn) {
+      return {
+        connected: false,
+        accessExpired: false,
+        syncError: null,
+        lastSyncedAt: null,
+        rateLimited: false,
+      };
+    }
+
+    const lastSyncedMs = conn.last_synced_at ? conn.last_synced_at.getTime() : 0;
+    const withinDbCooldown = lastSyncedMs > 0 && Date.now() - lastSyncedMs < ON_DEMAND_SYNC_COOLDOWN_MS;
+    const cooldownKey = `gcal:ondemand:${userId}`;
+    let withinValkeyCooldown = false;
+    const valkeySet = (valkey as { set?: (...args: unknown[]) => Promise<unknown> }).set;
+    if (!withinDbCooldown && typeof valkeySet === "function") {
+      try {
+        const setRes = await valkeySet.call(valkey, cooldownKey, "1", "EX", 60, "NX");
+        withinValkeyCooldown = setRes !== "OK";
+      } catch {
+        // Ignore Valkey errors; DB cooldown still protects
+      }
+    }
+
+    if (withinDbCooldown || withinValkeyCooldown) {
+      return {
+        connected: true,
+        accessExpired: false,
+        syncError: null,
+        lastSyncedAt: conn.last_synced_at ? conn.last_synced_at.toISOString() : null,
+        rateLimited: true,
+      };
+    }
+
+    try {
+      const result = await syncUserCalendar(pool, userId, conn.id, {
+        clientId: config.GOOGLE_CLIENT_ID,
+        clientSecret: config.GOOGLE_CLIENT_SECRET,
+        fetchImpl,
+      });
+      return {
+        connected: true,
+        accessExpired: false,
+        syncError: null,
+        lastSyncedAt: result.lastSyncedAt,
+        rateLimited: false,
+      };
+    } catch (err) {
+      const isExpired = err instanceof GoogleAuthExpiredError;
+      return {
+        connected: true,
+        accessExpired: isExpired,
+        syncError: isExpired
+          ? "Google Calendar access expired. Please reconnect."
+          : "Could not refresh from Google Calendar. Showing last saved meetings.",
+        lastSyncedAt: conn.last_synced_at ? conn.last_synced_at.toISOString() : null,
+        rateLimited: false,
+      };
+    }
+  }
+
   // POST /integrations/google/sync
   fastify.post(
     "/integrations/google/sync",
@@ -423,15 +505,8 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
     },
     async (request, reply) => {
       const userId = request.principal!.userId;
-      const connId = await withTenantContext(pool, { userId }, async (_tx, client) => {
-        const res = await client.query<{ id: string }>(
-          `SELECT id FROM user_calendar_connections WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`,
-          [userId],
-        );
-        return res.rows[0]?.id ?? null;
-      });
-
-      if (!connId) {
+      const outcome = await tryOnDemandSync(userId);
+      if (!outcome.connected) {
         return reply.status(404).send({
           error: {
             code: "NOT_FOUND",
@@ -441,13 +516,10 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
         });
       }
 
-      const result = await syncUserCalendar(pool, userId, connId, {
-        clientId: config.GOOGLE_CLIENT_ID,
-        clientSecret: config.GOOGLE_CLIENT_SECRET,
-        fetchImpl,
+      return reply.status(200).send({
+        ok: !outcome.syncError,
+        ...outcome,
       });
-
-      return reply.status(200).send({ ok: true, ...result });
     },
   );
 
@@ -457,7 +529,7 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
     {
       ...openApiDoc({
         tags: ["Integrations"],
-        summary: "List upcoming cached Google Calendar events for the authenticated user",
+        summary: "List upcoming Google Calendar events for the authenticated user (with 1/min on-demand sync)",
         bearerAuth: true,
         response: { 200: genericOkSchema },
       }),
@@ -465,6 +537,7 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
     },
     async (request, reply) => {
       const userId = request.principal!.userId;
+      const syncState = await tryOnDemandSync(userId);
       const events = await withTenantContext(pool, { userId }, async (_tx, client) => {
         const res = await client.query<{
           id: string;
@@ -490,7 +563,7 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
              AND status != 'cancelled'
              AND end_time >= now()
            ORDER BY start_time ASC
-           LIMIT 20`,
+           LIMIT 50`,
           [userId],
         );
 
@@ -512,7 +585,14 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
         }));
       });
 
-      return reply.status(200).send({ events });
+      return reply.status(200).send({
+        connected: syncState.connected,
+        accessExpired: syncState.accessExpired,
+        syncError: syncState.syncError,
+        lastSyncedAt: syncState.lastSyncedAt,
+        rateLimited: syncState.rateLimited,
+        events,
+      });
     },
   );
 };

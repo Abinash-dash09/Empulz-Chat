@@ -12,6 +12,15 @@ const CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/userinfo.email",
 ];
 
+const DEFAULT_GOOGLE_TIMEOUT_MS = 10_000;
+
+export class GoogleAuthExpiredError extends Error {
+  constructor(message = "Google Calendar access expired") {
+    super(message);
+    this.name = "GoogleAuthExpiredError";
+  }
+}
+
 export interface GoogleCalendarEventItem {
   id: string;
   status?: string;
@@ -128,11 +137,13 @@ export async function refreshAccessToken(
     clientId?: string;
     clientSecret?: string;
     fetchImpl?: typeof fetch;
+    timeoutMs?: number;
   },
 ): Promise<{ accessToken: string; expiresIn: number }> {
   const fetchFn = options?.fetchImpl ?? fetch;
   const clientId = options?.clientId ?? process.env.GOOGLE_CLIENT_ID ?? "";
   const clientSecret = options?.clientSecret ?? process.env.GOOGLE_CLIENT_SECRET ?? "";
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_GOOGLE_TIMEOUT_MS;
 
   const tokenRes = await fetchFn(GOOGLE_TOKEN_ENDPOINT, {
     method: "POST",
@@ -143,7 +154,12 @@ export async function refreshAccessToken(
       client_secret: clientSecret,
       grant_type: "refresh_token",
     }),
+    signal: AbortSignal.timeout(timeoutMs),
   });
+
+  if (tokenRes.status === 400 || tokenRes.status === 401) {
+    throw new GoogleAuthExpiredError(`Google token refresh rejected (${tokenRes.status})`);
+  }
 
   if (!tokenRes.ok) {
     throw new Error(`Google token refresh failed (${tokenRes.status})`);
@@ -171,9 +187,11 @@ export async function fetchCalendarEvents(
     timeMax?: string;
     syncToken?: string;
     fetchImpl?: typeof fetch;
+    timeoutMs?: number;
   } = {},
 ): Promise<{ items: GoogleCalendarEventItem[]; nextSyncToken?: string }> {
   const fetchFn = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_GOOGLE_TIMEOUT_MS;
   const params = new URLSearchParams({
     maxResults: "100",
   });
@@ -192,7 +210,12 @@ export async function fetchCalendarEvents(
       Authorization: `Bearer ${accessToken}`,
       Accept: "application/json",
     },
+    signal: AbortSignal.timeout(timeoutMs),
   });
+
+  if (res.status === 401) {
+    throw new GoogleAuthExpiredError("Google Calendar access token rejected (401)");
+  }
 
   if (!res.ok) {
     throw new Error(`Google Calendar events fetch failed (${res.status})`);

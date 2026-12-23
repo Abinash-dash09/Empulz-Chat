@@ -44,7 +44,20 @@ export async function triggerCalendarSync(): Promise<{
   );
 }
 
+export interface CalendarEventsResponse {
+  connected: boolean;
+  accessExpired: boolean;
+  syncError: string | null;
+  lastSyncedAt: string | null;
+  rateLimited: boolean;
+  events: CalendarEventDto[];
+}
+
+export async function getCalendarEventsWithSync(): Promise<CalendarEventsResponse> {
+  return apiClient<CalendarEventsResponse>("/integrations/google/events");
+}
+
 export async function getUpcomingEvents(): Promise<CalendarEventDto[]> {
-  const data = await apiClient<{ events: CalendarEventDto[] }>("/integrations/google/events");
+  const data = await getCalendarEventsWithSync();
   return data.events;
 }

@@ -229,9 +229,8 @@ export function useUpcomingMeeting(options?: { enableTicker?: boolean; workspace
     return selectNextUpcomingMeeting(calendarQuery.data.events, effectiveNow);
   }, [calendarQuery.data, effectiveNow]);
 
-  const access = useMemo(() => getMeetingAccess(userId), [userId]);
-  const useLiveSource = previewState === "live" || Boolean(liveMeeting);
-  const meetingSource = useLiveSource ? liveMeeting : access.isInvited ? access.meeting : null;
+  const useLiveSource = Boolean(liveMeeting);
+  const meetingSource = liveMeeting;
 
   const status = meetingSource ? statusForMeeting(meetingSource, effectiveNow) : "upcoming";
   const isMutedInPreview = previewState === "muted";
@@ -240,7 +239,7 @@ export function useUpcomingMeeting(options?: { enableTicker?: boolean; workspace
     isSnoozedInPreview || Boolean(snoozedUntil && snoozedUntil.getTime() > effectiveNow);
 
   const meeting = useMemo(() => {
-    if (!meetingSource || (!useLiveSource && !access.isInvited)) return null;
+    if (!meetingSource) return null;
     return {
       ...meetingSource,
       status,
@@ -249,14 +248,12 @@ export function useUpcomingMeeting(options?: { enableTicker?: boolean; workspace
       remindBeforeMinutes,
     };
   }, [
-    access.isInvited,
     isMuted,
     isMutedInPreview,
     meetingSource,
     remindBeforeMinutes,
     snoozedUntil,
     status,
-    useLiveSource,
   ]);
 
   useEffect(() => {
@@ -302,7 +299,7 @@ export function useUpcomingMeeting(options?: { enableTicker?: boolean; workspace
   }, [storeMarkMentionsAsRead, userId]);
 
   const accessWithState: MeetingAccess =
-    (useLiveSource || access.isInvited) && meeting
+    useLiveSource && meeting
       ? { isInvited: true, meeting, meetUrl: meeting.meetUrl }
       : { isInvited: false, meeting: null, meetUrl: undefined };
 
@@ -319,7 +316,7 @@ export function useUpcomingMeeting(options?: { enableTicker?: boolean; workspace
     setPreviewUserId,
     access: accessWithState,
     meeting,
-    isInvited: useLiveSource ? Boolean(meeting) : access.isInvited,
+    isInvited: Boolean(meeting),
     calendarConnected: calendarQuery.data?.connected ?? false,
     calendarLoading: calendarQuery.isLoading,
     isMuted: Boolean(meeting?.isMuted),
