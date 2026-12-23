@@ -209,4 +209,26 @@ describe("Auth Refresh Cold-Start & Multi-Tab Resilience", () => {
     expect(second.token).toBe("shared-tab-tok");
     expect(refreshCount).toBe(1);
   });
+
+  it("does not log the user out when POST /integrations/google/sync returns 409 GOOGLE_RECONNECT_REQUIRED", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "GOOGLE_RECONNECT_REQUIRED",
+              message: "Google Calendar access expired. Please reconnect.",
+            },
+          }),
+          { status: 409, headers: { "content-type": "application/json" } },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      apiClient("/integrations/google/sync", { method: "POST", body: JSON.stringify({}) }),
+    ).rejects.toMatchObject({ statusCode: 409, code: "GOOGLE_RECONNECT_REQUIRED" });
+    expect(useAuthStore.getState().status).toBe("authed");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

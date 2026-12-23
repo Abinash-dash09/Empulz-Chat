@@ -269,6 +269,7 @@ describe("Media Processing & SSRF-Hardened Link Unfurler Integration Tests", () 
     const cleanServe = await app.inject({
       method: "GET",
       url: `/api/v1/storage/files/${encodeURIComponent(storageKey)}`,
+      headers: { authorization: `Bearer ${accessToken}` },
     });
     expect(cleanServe.statusCode).toBe(200);
 
@@ -282,6 +283,7 @@ describe("Media Processing & SSRF-Hardened Link Unfurler Integration Tests", () 
     const infectedServe = await app.inject({
       method: "GET",
       url: `/api/v1/storage/files/${encodeURIComponent(storageKey)}`,
+      headers: { authorization: `Bearer ${accessToken}` },
     });
     expect(infectedServe.statusCode).toBe(403);
     expect(infectedServe.json<{ error: { code: string } }>().error.code).toBe(

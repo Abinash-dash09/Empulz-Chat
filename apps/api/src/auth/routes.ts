@@ -74,7 +74,7 @@ import {
 import { createWsTicket, type ValkeyTicketClient } from "./ws-ticket.js";
 import { createRateLimiter, extractClientIp, type ValkeyRateLimitClient } from "./rate-limiter.js";
 import { recordAccountAuditLog } from "./audit.js";
-import { buildRefreshCookieOptions } from "./cookies.js";
+import { clearAuthSessionCookies, setAuthSessionCookies } from "./cookies.js";
 import { createRequireAuth } from "./middleware.js";
 import {
   createBlockLoginDemoEmailBodyPreHandler,
@@ -96,33 +96,47 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
   // Rate limiters
   const rateLimitClient = valkey as unknown as ValkeyRateLimitClient;
   const trustProxy = config.TRUST_PROXY ?? false;
+  const originSecret = config.ORIGIN_SECRET;
 
   const signupRateLimiter = createRateLimiter(rateLimitClient, {
     prefix: "signup",
     limit: 5,
     windowSeconds: 60, // 5 per min per IP
-    keyExtractor: (req) => extractClientIp(req, trustProxy),
+    keyExtractor: (req) => extractClientIp(req, trustProxy, originSecret),
   });
 
-  const loginRateLimiter = createRateLimiter(rateLimitClient, {
-    prefix: "login",
+  const loginAccountIpRateLimiter = createRateLimiter(rateLimitClient, {
+    prefix: "login_acct_ip",
     limit: 5,
-    windowSeconds: 60, // 5 per min per IP and per email
+    windowSeconds: 60, // 5 per min per (account + IP)
     keyExtractor: (req) => {
       const body = req.body as { email?: string } | undefined;
-      const keys = [`ip:${extractClientIp(req, trustProxy)}`];
+      const ip = extractClientIp(req, trustProxy, originSecret);
       if (body?.email) {
-        keys.push(`email:${hashEmail(body.email)}`);
+        return [`acct_ip:${hashEmail(body.email)}:${ip}`];
       }
-      return keys;
+      return [];
     },
   });
+
+  const loginIpRateLimiter = createRateLimiter(rateLimitClient, {
+    prefix: "login_ip",
+    limit: 30,
+    windowSeconds: 60, // Higher per-IP limit (30/min) so one user's mistakes don't block shared proxy IP
+    keyExtractor: (req) => [`ip:${extractClientIp(req, trustProxy, originSecret)}`],
+  });
+
+  const loginRateLimiter = async (request: FastifyRequest, reply: FastifyReply) => {
+    await loginIpRateLimiter(request, reply);
+    if (reply.sent) return;
+    await loginAccountIpRateLimiter(request, reply);
+  };
 
   const refreshRateLimiter = createRateLimiter(rateLimitClient, {
     prefix: "refresh",
     limit: 30,
     windowSeconds: 60, // 30 per min per IP
-    keyExtractor: (req) => extractClientIp(req, trustProxy),
+    keyExtractor: (req) => extractClientIp(req, trustProxy, originSecret),
   });
 
   const verifyEmailRequestRateLimiter = createRateLimiter(rateLimitClient, {
@@ -130,7 +144,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
     limit: 3,
     windowSeconds: 900, // 3 requests per 15 min per user/IP
     keyExtractor: (req) => {
-      const keys = [`ip:${extractClientIp(req, trustProxy)}`];
+      const keys = [`ip:${extractClientIp(req, trustProxy, originSecret)}`];
       if (req.principal?.userId) {
         keys.push(`user:${req.principal.userId}`);
       }
@@ -145,7 +159,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
     keyExtractor: (req) =>
       req.principal?.userId
         ? [`user:${req.principal.userId}`]
-        : [`ip:${extractClientIp(req, trustProxy)}`],
+        : [`ip:${extractClientIp(req, trustProxy, originSecret)}`],
   });
 
   const forgotPasswordRateLimiter = createRateLimiter(rateLimitClient, {
@@ -153,7 +167,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
     limit: 3,
     windowSeconds: 900, // 3 requests per 15 min per IP/email
     keyExtractor: (req) => {
-      const keys = [`ip:${extractClientIp(req, trustProxy)}`];
+      const keys = [`ip:${extractClientIp(req, trustProxy, originSecret)}`];
       const body = req.body as { email?: string } | undefined;
       if (typeof body?.email === "string" && body.email.trim()) {
         keys.push(`email:${hashEmail(body.email)}`);
@@ -208,20 +222,21 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
     });
   }
 
-  function refreshCookieOptions() {
-    return buildRefreshCookieOptions(config);
-  }
-
-  // Helper to set the standard HttpOnly refresh cookie
-  function setRefreshCookie(reply: FastifyReply, token: string) {
-    reply.setCookie("refresh_token", token, {
-      ...refreshCookieOptions(),
-      maxAge: 30 * 24 * 60 * 60, // 30 days
+  // Helper to set the standard HttpOnly refresh and file-session cookies
+  function setRefreshCookie(
+    reply: FastifyReply,
+    token: string,
+    sessionCtx: { userId: string; sessionId: string },
+  ) {
+    setAuthSessionCookies(reply, config, {
+      userId: sessionCtx.userId,
+      sessionId: sessionCtx.sessionId,
+      refreshToken: token,
     });
   }
 
   function clearRefreshCookie(reply: FastifyReply) {
-    reply.clearCookie("refresh_token", refreshCookieOptions());
+    clearAuthSessionCookies(reply, config);
   }
 
   // POST /api/v1/auth/signup
@@ -350,7 +365,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         config.JWT_ACCESS_SECRET,
       );
 
-      setRefreshCookie(reply, rawRefreshToken);
+      setRefreshCookie(reply, rawRefreshToken, { userId: user.id, sessionId: session.id });
 
       if (user.email_verified_at) {
         try {
@@ -575,7 +590,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         config.JWT_ACCESS_SECRET,
       );
 
-      setRefreshCookie(reply, rawRefreshToken);
+      setRefreshCookie(reply, rawRefreshToken, { userId: user.id, sessionId: session.id });
 
       if (user.email_verified_at) {
         try {
@@ -762,7 +777,10 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           config.JWT_ACCESS_SECRET,
         );
 
-        setRefreshCookie(reply, newRawToken);
+        setRefreshCookie(reply, newRawToken, {
+          userId: session.user_id,
+          sessionId: session.id,
+        });
 
         return reply.status(200).send({
           accessToken: newAccessToken,
@@ -2303,7 +2321,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         config.JWT_ACCESS_SECRET,
       );
 
-      setRefreshCookie(reply, rawRefreshToken);
+      setRefreshCookie(reply, rawRefreshToken, { userId: user.id, sessionId: session.id });
 
       if (user.email_verified_at) {
         try {
@@ -2805,7 +2823,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         { userId: user.id, sessionId: session.id },
         config.JWT_ACCESS_SECRET,
       );
-      setRefreshCookie(reply, rawRefreshToken);
+      setRefreshCookie(reply, rawRefreshToken, { userId: user.id, sessionId: session.id });
 
       if (user.email_verified_at) {
         try {

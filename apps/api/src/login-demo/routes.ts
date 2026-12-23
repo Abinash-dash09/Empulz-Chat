@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { z } from "@empulz/shared";
 import type { AppDependencies } from "../app.js";
 import { recordAccountAuditLog } from "../auth/audit.js";
-import { buildRefreshCookieOptions } from "../auth/cookies.js";
+import { setAuthSessionCookies } from "../auth/cookies.js";
 import { signAccessToken } from "../auth/jwt.js";
 import {
   createRateLimiter,
@@ -52,17 +52,18 @@ export const loginDemoRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = as
     prefix: "login_demo",
     limit: 20,
     windowSeconds: 60, // 20 per min per IP
-    keyExtractor: (req) => `ip:${extractClientIp(req, trustProxy)}`,
+    keyExtractor: (req) => `ip:${extractClientIp(req, trustProxy, config.ORIGIN_SECRET)}`,
   });
 
-  function refreshCookieOptions() {
-    return buildRefreshCookieOptions(config);
-  }
-
-  function setRefreshCookie(reply: FastifyReply, token: string) {
-    reply.setCookie("refresh_token", token, {
-      ...refreshCookieOptions(),
-      maxAge: 30 * 24 * 60 * 60, // 30 days
+  function setRefreshCookie(
+    reply: FastifyReply,
+    token: string,
+    sessionCtx: { userId: string; sessionId: string },
+  ) {
+    setAuthSessionCookies(reply, config, {
+      userId: sessionCtx.userId,
+      sessionId: sessionCtx.sessionId,
+      refreshToken: token,
     });
   }
 
@@ -164,7 +165,7 @@ export const loginDemoRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = as
         config.JWT_ACCESS_SECRET,
       );
 
-      setRefreshCookie(reply, rawRefreshToken);
+      setRefreshCookie(reply, rawRefreshToken, { userId: user.id, sessionId: session.id });
 
       await recordAccountAuditLog(db, {
         action: "auth.login_demo",

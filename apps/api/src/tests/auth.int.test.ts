@@ -30,6 +30,14 @@ const testConfig = {
   GOOGLE_REDIRECT_URI: "http://localhost:4000/api/v1/integrations/google/callback",
 };
 
+function getRefreshSetCookie(res: { headers: Record<string, unknown> }): string {
+  const raw = res.headers["set-cookie"];
+  if (Array.isArray(raw)) {
+    return String(raw.find((c) => String(c).startsWith("refresh_token=")) ?? "");
+  }
+  return typeof raw === "string" ? raw : "";
+}
+
 describe("Auth Lite Integration Tests (DC-1a)", () => {
   let adminClient: pg.Client;
   let appPool: pg.Pool;
@@ -184,7 +192,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
     });
     expect(signupRes.statusCode).toBe(201);
 
-    const cookieHeader = signupRes.headers["set-cookie"] as string;
+    const cookieHeader = getRefreshSetCookie(signupRes);
     expect(cookieHeader).toBeDefined();
     const token1 = cookieHeader.split(";")[0]?.split("=")[1];
     expect(token1).toBeDefined();
@@ -201,7 +209,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
     expect(refreshRes1.statusCode).toBe(200);
     expect(refreshRes1.json().accessToken).toBeDefined();
 
-    const newCookieHeader = refreshRes1.headers["set-cookie"] as string;
+    const newCookieHeader = getRefreshSetCookie(refreshRes1);
     expect(newCookieHeader).toBeDefined();
     const token2 = newCookieHeader.split(";")[0]?.split("=")[1];
     expect(token2).toBeDefined();
@@ -231,7 +239,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
         displayName: "Dave",
       },
     });
-    const token1 = (signupRes.headers["set-cookie"] as string).split(";")[0]?.split("=")[1];
+    const token1 = getRefreshSetCookie(signupRes).split(";")[0]?.split("=")[1];
 
     // Refresh once: token1 -> token2 (token1 is now stored as prev_refresh_token_hash)
     const refresh1 = await app.inject({
@@ -242,7 +250,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
         cookie: `refresh_token=${token1}`,
       },
     });
-    const token2 = (refresh1.headers["set-cookie"] as string).split(";")[0]?.split("=")[1];
+    const token2 = getRefreshSetCookie(refresh1).split(";")[0]?.split("=")[1];
 
     // Attacker attempts to replay token1
     const reuseRes = await app.inject({
@@ -281,7 +289,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
       },
     });
     const { accessToken } = loginRes.json();
-    const cookie = loginRes.headers["set-cookie"] as string;
+    const cookie = getRefreshSetCookie(loginRes);
 
     // Verify /me works before logout
     const meBefore = await app.inject({
@@ -485,7 +493,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
       },
     });
 
-    const cookieHeader = res.headers["set-cookie"] as string;
+    const cookieHeader = getRefreshSetCookie(res);
     expect(cookieHeader).toBeDefined();
     expect(cookieHeader).toContain("HttpOnly");
     expect(cookieHeader).toContain("SameSite=Strict");
@@ -598,7 +606,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
     });
     expect(loginRes.statusCode).toBe(200);
     const accessToken1 = loginRes.json().accessToken as string;
-    const cookie1 = loginRes.headers["set-cookie"] as string;
+    const cookie1 = getRefreshSetCookie(loginRes);
     const refresh1 = cookie1.split(";")[0]!;
 
     // 3. /me
@@ -618,7 +626,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
     });
     expect(refreshRes.statusCode).toBe(200);
     const accessToken2 = refreshRes.json().accessToken as string;
-    const cookie2 = refreshRes.headers["set-cookie"] as string;
+    const cookie2 = getRefreshSetCookie(refreshRes);
     const refresh2 = cookie2.split(";")[0]!;
     expect(refresh2).not.toBe(refresh1);
 
@@ -674,7 +682,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
         },
       });
       expect(signupRes.statusCode).toBe(201);
-      const testCookie = signupRes.headers["set-cookie"] as string;
+      const testCookie = getRefreshSetCookie(signupRes);
       expect(testCookie).toContain("HttpOnly");
       expect(testCookie).toContain("SameSite=Strict");
       expect(testCookie).toContain("Path=/api/v1/auth");
@@ -690,7 +698,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
         },
       });
       expect(refreshRes.statusCode).toBe(200);
-      const testRefreshCookie = refreshRes.headers["set-cookie"] as string;
+      const testRefreshCookie = getRefreshSetCookie(refreshRes);
       expect(testRefreshCookie).toContain("HttpOnly");
       expect(testRefreshCookie).toContain("SameSite=Strict");
       expect(testRefreshCookie).toContain("Path=/api/v1/auth");
@@ -722,7 +730,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
         },
       });
       expect(prodLoginRes.statusCode).toBe(200);
-      const prodLoginCookie = prodLoginRes.headers["set-cookie"] as string;
+      const prodLoginCookie = getRefreshSetCookie(prodLoginRes);
       expect(prodLoginCookie).toContain("HttpOnly");
       expect(prodLoginCookie).toContain("SameSite=Strict");
       expect(prodLoginCookie).toContain("Path=/api/v1/auth");
@@ -739,7 +747,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
         },
       });
       expect(prodRefreshRes.statusCode).toBe(200);
-      const prodRefreshCookie = prodRefreshRes.headers["set-cookie"] as string;
+      const prodRefreshCookie = getRefreshSetCookie(prodRefreshRes);
       expect(prodRefreshCookie).toContain("HttpOnly");
       expect(prodRefreshCookie).toContain("SameSite=Strict");
       expect(prodRefreshCookie).toContain("Path=/api/v1/auth");
@@ -1040,7 +1048,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
           displayName: "Logout Cookie",
         },
       });
-      const cookie = signupRes.headers["set-cookie"] as string;
+      const cookie = getRefreshSetCookie(signupRes);
       const { accessToken } = signupRes.json();
 
       const logoutRes = await app.inject({
@@ -1053,7 +1061,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
         },
       });
       expect(logoutRes.statusCode).toBe(200);
-      const clearHeader = logoutRes.headers["set-cookie"] as string;
+      const clearHeader = getRefreshSetCookie(logoutRes);
       expect(clearHeader).toContain("refresh_token=;");
       expect(clearHeader).toContain("HttpOnly");
       expect(clearHeader).toContain("SameSite=Strict");
@@ -1084,7 +1092,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
           password: "ValidPassword123!",
         },
       });
-      const prodCookie = prodLogin.headers["set-cookie"] as string;
+      const prodCookie = getRefreshSetCookie(prodLogin);
       const prodLogout = await prodApp.inject({
         method: "POST",
         url: "/api/v1/auth/logout",
@@ -1095,7 +1103,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
         },
       });
       expect(prodLogout.statusCode).toBe(200);
-      const prodClearHeader = prodLogout.headers["set-cookie"] as string;
+      const prodClearHeader = getRefreshSetCookie(prodLogout);
       expect(prodClearHeader).toContain("refresh_token=;");
       expect(prodClearHeader).toContain("HttpOnly");
       expect(prodClearHeader).toContain("SameSite=Strict");

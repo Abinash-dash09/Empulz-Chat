@@ -148,6 +148,7 @@ export const serverEnvSchema = z
       if (typeof val === "string") return val.toLowerCase() === "true" || val === "1";
       return false;
     }, z.boolean().optional()),
+    ORIGIN_SECRET: optionalNonEmptyString,
   })
   .refine((data) => !(data.NODE_ENV === "production" && data.AUTO_VERIFY_EMAIL), {
     message: "AUTO_VERIFY_EMAIL cannot be enabled when NODE_ENV is production",

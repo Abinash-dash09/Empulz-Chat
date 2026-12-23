@@ -245,6 +245,19 @@ describe("Google Calendar On-Demand Sync & RLS Isolation", () => {
       const body = res.json<{ accessExpired: boolean; syncError: string | null }>();
       expect(body.accessExpired).toBe(true);
       expect(body.syncError).toContain("expired");
+
+      const manualExpiredRes = await app401.inject({
+        method: "POST",
+        url: "/api/v1/integrations/google/sync",
+        headers: { origin: config.WEB_ORIGIN, authorization: `Bearer ${user.token}` },
+        payload: {},
+      });
+      expect(manualExpiredRes.statusCode).toBe(409);
+      expect(manualExpiredRes.json()).toMatchObject({
+        error: { code: "GOOGLE_RECONNECT_REQUIRED" },
+        accessExpired: true,
+        syncedEventsCount: 0,
+      });
     } finally {
       await app401.close();
     }

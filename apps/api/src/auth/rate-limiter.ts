@@ -24,12 +24,27 @@ function isValidPublicIp(ip: string): boolean {
   return true;
 }
 
+function hasValidOriginSecret(req: FastifyRequest, originSecret: string): boolean {
+  const rawHeader = req.headers["x-origin-secret"];
+  const provided = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  if (typeof provided !== "string" || provided.length === 0) return false;
+  const a = crypto.createHash("sha256").update(provided).digest();
+  const b = crypto.createHash("sha256").update(originSecret).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 /**
- * Extracts the real client IP, honoring proxy headers only when TRUST_PROXY is enabled
- * and the header contains a valid non-private IP address.
+ * Extracts the real client IP. When `originSecret` is configured, proxy headers are only
+ * trusted if `x-origin-secret` matches (timing-safe). Otherwise falls back to socket IP.
  */
-export function extractClientIp(req: FastifyRequest, trustProxy: boolean): string {
-  if (trustProxy) {
+export function extractClientIp(
+  req: FastifyRequest,
+  trustProxy: boolean,
+  originSecret?: string,
+): string {
+  const proxyTrusted =
+    trustProxy && (!originSecret || hasValidOriginSecret(req, originSecret));
+  if (proxyTrusted) {
     const cf = req.headers["cf-connecting-ip"];
     if (typeof cf === "string" && isValidPublicIp(cf)) return cf.trim();
 

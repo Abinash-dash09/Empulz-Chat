@@ -135,6 +135,7 @@ describe("Inline Media Processing (No Worker) - EXIF/GPS Strip & EICAR", () => {
       const downloadRes = await app.inject({
         method: "GET",
         url: attachment.url,
+        headers: { authorization: `Bearer ${token}` },
       });
       expect(downloadRes.statusCode).toBe(200);
       const servedMeta = await sharp(downloadRes.rawPayload).metadata();
@@ -179,6 +180,7 @@ describe("Inline Media Processing (No Worker) - EXIF/GPS Strip & EICAR", () => {
       const dl1 = await app.inject({
         method: "GET",
         url: `/api/v1/storage/files/${encodeURIComponent(d1.storageKey)}`,
+        headers: { authorization: `Bearer ${token}` },
       });
       expect(dl1.statusCode).toBe(404);
 
@@ -209,6 +211,7 @@ describe("Inline Media Processing (No Worker) - EXIF/GPS Strip & EICAR", () => {
       const dl2 = await app.inject({
         method: "GET",
         url: `/api/v1/storage/files/${encodeURIComponent(d2.storageKey)}`,
+        headers: { authorization: `Bearer ${token}` },
       });
       expect(dl2.statusCode).toBe(403);
     } finally {

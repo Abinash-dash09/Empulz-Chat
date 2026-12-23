@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { FastifyRequest } from "fastify";
 import { buildApp } from "../app.js";
 import { buildRefreshCookieOptions } from "../auth/cookies.js";
+import { extractClientIp } from "../auth/rate-limiter.js";
 import { createMemoryValkeyClient } from "../realtime/memory-valkey.js";
 
 const testConfig = {
@@ -72,5 +74,29 @@ describe("Live Issues Fixes (Cookies, Cache-Control, MemoryValkey NX)", () => {
     } finally {
       await app.close();
     }
+  });
+
+  it("ignores forged x-forwarded-for when ORIGIN_SECRET does not match, and honors it when matching", () => {
+    const req = {
+      headers: {
+        "x-forwarded-for": "198.51.100.42",
+        "x-origin-secret": "wrong-secret",
+      },
+      socket: { remoteAddress: "203.0.113.10" },
+      ip: "203.0.113.10",
+    } as unknown as FastifyRequest;
+
+    expect(extractClientIp(req, true, "real-secret-123")).toBe("203.0.113.10");
+
+    const trustedReq = {
+      headers: {
+        "x-forwarded-for": "198.51.100.42",
+        "x-origin-secret": "real-secret-123",
+      },
+      socket: { remoteAddress: "203.0.113.10" },
+      ip: "203.0.113.10",
+    } as unknown as FastifyRequest;
+
+    expect(extractClientIp(trustedReq, true, "real-secret-123")).toBe("198.51.100.42");
   });
 });
