@@ -11,7 +11,7 @@ import type { PresignedUploadPayload, StorageService } from "./storage-service.j
 import { StorageEmptyPayloadError, StoragePayloadTooLargeError } from "./storage-service.js";
 
 export const S3_UPLOAD_EXPIRES_IN_SECONDS = 900; // 15 minutes
-export const S3_DOWNLOAD_EXPIRES_IN_SECONDS = 3600; // 1 hour
+export const S3_DOWNLOAD_EXPIRES_IN_SECONDS = 300; // 5 minutes
 
 export interface S3StorageConfig {
   endpoint?: string;

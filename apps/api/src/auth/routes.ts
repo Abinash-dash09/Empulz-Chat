@@ -74,7 +74,7 @@ import {
 import { createWsTicket, type ValkeyTicketClient } from "./ws-ticket.js";
 import { createRateLimiter, extractClientIp, type ValkeyRateLimitClient } from "./rate-limiter.js";
 import { recordAccountAuditLog } from "./audit.js";
-import { buildRefreshCookieOptions } from "./cookies.js";
+import { clearAuthSessionCookies, setAuthSessionCookies } from "./cookies.js";
 import { createRequireAuth } from "./middleware.js";
 import {
   createBlockLoginDemoEmailBodyPreHandler,
@@ -208,20 +208,21 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
     });
   }
 
-  function refreshCookieOptions() {
-    return buildRefreshCookieOptions(config);
-  }
-
-  // Helper to set the standard HttpOnly refresh cookie
-  function setRefreshCookie(reply: FastifyReply, token: string) {
-    reply.setCookie("refresh_token", token, {
-      ...refreshCookieOptions(),
-      maxAge: 30 * 24 * 60 * 60, // 30 days
+  // Helper to set the standard HttpOnly refresh and file-session cookies
+  function setRefreshCookie(
+    reply: FastifyReply,
+    token: string,
+    sessionCtx: { userId: string; sessionId: string },
+  ) {
+    setAuthSessionCookies(reply, config, {
+      userId: sessionCtx.userId,
+      sessionId: sessionCtx.sessionId,
+      refreshToken: token,
     });
   }
 
   function clearRefreshCookie(reply: FastifyReply) {
-    reply.clearCookie("refresh_token", refreshCookieOptions());
+    clearAuthSessionCookies(reply, config);
   }
 
   // POST /api/v1/auth/signup
@@ -350,7 +351,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         config.JWT_ACCESS_SECRET,
       );
 
-      setRefreshCookie(reply, rawRefreshToken);
+      setRefreshCookie(reply, rawRefreshToken, { userId: user.id, sessionId: session.id });
 
       if (user.email_verified_at) {
         try {
@@ -575,7 +576,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         config.JWT_ACCESS_SECRET,
       );
 
-      setRefreshCookie(reply, rawRefreshToken);
+      setRefreshCookie(reply, rawRefreshToken, { userId: user.id, sessionId: session.id });
 
       if (user.email_verified_at) {
         try {
@@ -742,7 +743,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         config.JWT_ACCESS_SECRET,
       );
 
-      setRefreshCookie(reply, newRawToken);
+      setRefreshCookie(reply, newRawToken, { userId: session.user_id, sessionId: session.id });
 
       return reply.status(200).send({
         accessToken: newAccessToken,
@@ -2282,7 +2283,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         config.JWT_ACCESS_SECRET,
       );
 
-      setRefreshCookie(reply, rawRefreshToken);
+      setRefreshCookie(reply, rawRefreshToken, { userId: user.id, sessionId: session.id });
 
       if (user.email_verified_at) {
         try {
@@ -2784,7 +2785,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         { userId: user.id, sessionId: session.id },
         config.JWT_ACCESS_SECRET,
       );
-      setRefreshCookie(reply, rawRefreshToken);
+      setRefreshCookie(reply, rawRefreshToken, { userId: user.id, sessionId: session.id });
 
       if (user.email_verified_at) {
         try {

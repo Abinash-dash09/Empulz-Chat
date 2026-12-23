@@ -5,8 +5,10 @@ import type { Pool } from "pg";
 import type { Redis } from "ioredis";
 import { type AttachmentDto, presignAttachmentSchema, z } from "@empulz/shared";
 import type { AppDependencies } from "../app.js";
+import { FILE_SESSION_COOKIE_NAME, verifyFileCookieToken } from "../auth/cookies.js";
+import { verifyAccessToken } from "../auth/jwt.js";
 import { createRequireAuth } from "../auth/middleware.js";
-import { createRequireWorkspaceMember, replyIfTimedOut } from "../authz/index.js";
+import { canAccessChannel, createRequireWorkspaceMember, replyIfTimedOut } from "../authz/index.js";
 import { withTenantContext } from "../security/rls-context.js";
 import { processMediaAttachment } from "./media-processor.js";
 import {
@@ -377,15 +379,58 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         });
       }
 
+      // Authenticate via signed file_session cookie or Authorization Bearer token
+      let sessionPrincipal: { userId: string; sessionId: string } | null = null;
+      const rawFileCookie = request.cookies?.[FILE_SESSION_COOKIE_NAME];
+      if (rawFileCookie) {
+        sessionPrincipal = verifyFileCookieToken(rawFileCookie, config.JWT_ACCESS_SECRET);
+      }
+      if (!sessionPrincipal) {
+        const authHeader = request.headers.authorization;
+        if (authHeader && authHeader.startsWith("Bearer ")) {
+          const token = authHeader.slice(7).trim();
+          if (token) {
+            try {
+              const verified = await verifyAccessToken(token, config.JWT_ACCESS_SECRET);
+              sessionPrincipal = { userId: verified.userId, sessionId: verified.sessionId };
+            } catch {
+              sessionPrincipal = null;
+            }
+          }
+        }
+      }
+
+      if (!sessionPrincipal) {
+        return reply.status(404).send({
+          error: { code: "NOT_FOUND", message: "File not found", requestId: request.id },
+        });
+      }
+
+      const activeSession = await db.query<{ id: string }>(
+        `SELECT id FROM sessions
+         WHERE id = $1
+           AND user_id = $2
+           AND revoked_at IS NULL
+           AND expires_at > now()
+         LIMIT 1`,
+        [sessionPrincipal.sessionId, sessionPrincipal.userId],
+      );
+      if (!activeSession.rows || activeSession.rows.length === 0) {
+        return reply.status(404).send({
+          error: { code: "NOT_FOUND", message: "File not found", requestId: request.id },
+        });
+      }
+
       if (decodedKey.startsWith("export--")) {
         const exportRes = await db.query(
           `SELECT id FROM data_export_jobs
            WHERE storage_key = $1
+             AND user_id = $2
              AND status = 'completed'
              AND expires_at IS NOT NULL
              AND expires_at > now()
            LIMIT 1`,
-          [decodedKey],
+          [decodedKey, sessionPrincipal.userId],
         );
         if (!exportRes.rows || exportRes.rows.length === 0) {
           return reply.status(404).send({
@@ -411,10 +456,20 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             },
           });
         }
-        const wsExportFound = await withTenantContext(
+        const wsExportAllowed = await withTenantContext(
           pool,
-          { workspaceId: validWorkspaceId },
+          { workspaceId: validWorkspaceId, userId: sessionPrincipal.userId },
           async (_tx, client) => {
+            const memberRes = await client.query<{ role: string }>(
+              `SELECT role FROM workspace_members
+               WHERE workspace_id = $1 AND user_id = $2
+               LIMIT 1`,
+              [validWorkspaceId, sessionPrincipal.userId],
+            );
+            const role = memberRes.rows[0]?.role;
+            if (role !== "owner" && role !== "admin") {
+              return false;
+            }
             const wsExportRes = await client.query<{ id: string }>(
               `SELECT id FROM workspace_exports
                WHERE storage_key = $1
@@ -427,7 +482,7 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             return wsExportRes.rows.length > 0;
           },
         );
-        if (!wsExportFound) {
+        if (!wsExportAllowed) {
           return reply.status(404).send({
             error: {
               code: "NOT_FOUND",
@@ -436,40 +491,96 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             },
           });
         }
-      }
-
-      if (!decodedKey.startsWith("export--") && !decodedKey.startsWith("ws-export--")) {
+      } else {
         const prefixWorkspaceId = decodedKey.split("--")[0];
-        if (prefixWorkspaceId && z.string().uuid().safeParse(prefixWorkspaceId).success) {
-          const attCheck = await withTenantContext(
-            pool,
-            { workspaceId: prefixWorkspaceId },
-            async (_tx, client) => {
-              const res = await client.query<{ quarantine_status: string; status: string }>(
-                `SELECT quarantine_status, status
-                 FROM attachments
-                 WHERE (storage_key = $1 OR thumbnail_storage_key = $1)
-                   AND workspace_id = $2
+        if (!prefixWorkspaceId || !z.string().uuid().safeParse(prefixWorkspaceId).success) {
+          return reply.status(404).send({
+            error: { code: "NOT_FOUND", message: "File not found", requestId: request.id },
+          });
+        }
+
+        const accessOutcome = await withTenantContext(
+          pool,
+          { workspaceId: prefixWorkspaceId, userId: sessionPrincipal.userId },
+          async (_tx, client) => {
+            const memberRes = await client.query<{ role: "owner" | "admin" | "member" }>(
+              `SELECT role FROM workspace_members
+               WHERE workspace_id = $1 AND user_id = $2
+               LIMIT 1`,
+              [prefixWorkspaceId, sessionPrincipal.userId],
+            );
+            const memberRole = memberRes.rows[0]?.role;
+            if (!memberRole) {
+              return "denied" as const;
+            }
+
+            const attRes = await client.query<{
+              quarantine_status: string;
+              status: string;
+              uploader_id: string;
+              message_id: string | null;
+            }>(
+              `SELECT quarantine_status, status, uploader_id, message_id
+               FROM attachments
+               WHERE (storage_key = $1 OR thumbnail_storage_key = $1)
+                 AND workspace_id = $2
+               LIMIT 1`,
+              [decodedKey, prefixWorkspaceId],
+            );
+            const att = attRes.rows[0];
+            if (!att) {
+              return "denied" as const;
+            }
+            if (att.quarantine_status === "infected") {
+              return "infected" as const;
+            }
+            if (att.status !== "ready") {
+              return "denied" as const;
+            }
+
+            if (att.message_id) {
+              const msgRes = await client.query<{ channel_id: string }>(
+                `SELECT channel_id FROM messages
+                 WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL
                  LIMIT 1`,
-                [decodedKey, prefixWorkspaceId],
+                [att.message_id, prefixWorkspaceId],
               );
-              return res.rows[0] ?? null;
+              const channelId = msgRes.rows[0]?.channel_id;
+              if (!channelId) {
+                return "denied" as const;
+              }
+              const channelCheck = await canAccessChannel(
+                client,
+                {
+                  workspaceId: prefixWorkspaceId,
+                  userId: sessionPrincipal.userId,
+                  role: memberRole,
+                },
+                channelId,
+                "read",
+              );
+              return channelCheck.allowed ? ("allowed" as const) : ("denied" as const);
+            }
+
+            return att.uploader_id === sessionPrincipal.userId
+              ? ("allowed" as const)
+              : ("denied" as const);
+          },
+        );
+
+        if (accessOutcome === "infected") {
+          return reply.status(403).send({
+            error: {
+              code: "ATTACHMENT_INFECTED",
+              message: "Attachment has been quarantined and cannot be served",
+              requestId: request.id,
             },
-          );
-          if (attCheck?.quarantine_status === "infected") {
-            return reply.status(403).send({
-              error: {
-                code: "ATTACHMENT_INFECTED",
-                message: "Attachment has been quarantined and cannot be served",
-                requestId: request.id,
-              },
-            });
-          }
-          if (attCheck && attCheck.status !== "ready") {
-            return reply.status(404).send({
-              error: { code: "NOT_FOUND", message: "File not found", requestId: request.id },
-            });
-          }
+          });
+        }
+        if (accessOutcome !== "allowed") {
+          return reply.status(404).send({
+            error: { code: "NOT_FOUND", message: "File not found", requestId: request.id },
+          });
         }
       }
 
