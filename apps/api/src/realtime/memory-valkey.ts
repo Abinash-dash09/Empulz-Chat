@@ -106,12 +106,23 @@ export function createMemoryValkeyClient(): Redis {
       async get(key: string) {
         return getValidString(key)?.value ?? null;
       },
-      async set(key: string, value: string, mode?: string, ttl?: number) {
+      async set(key: string, value: string, ...args: Array<string | number>) {
         let expiresAt: number | null = null;
-        if (mode === "EX" && typeof ttl === "number") {
-          expiresAt = Date.now() + ttl * 1000;
-        } else if (mode === "PX" && typeof ttl === "number") {
-          expiresAt = Date.now() + ttl;
+        let nx = false;
+        for (let i = 0; i < args.length; i += 1) {
+          const arg = String(args[i]).toUpperCase();
+          if (arg === "EX" && typeof args[i + 1] === "number") {
+            expiresAt = Date.now() + Number(args[i + 1]) * 1000;
+            i += 1;
+          } else if (arg === "PX" && typeof args[i + 1] === "number") {
+            expiresAt = Date.now() + Number(args[i + 1]);
+            i += 1;
+          } else if (arg === "NX") {
+            nx = true;
+          }
+        }
+        if (nx && getValidString(key)) {
+          return null;
         }
         strings.set(key, { value: String(value), expiresAt });
         return "OK";

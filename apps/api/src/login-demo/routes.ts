@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { z } from "@empulz/shared";
 import type { AppDependencies } from "../app.js";
 import { recordAccountAuditLog } from "../auth/audit.js";
+import { buildRefreshCookieOptions } from "../auth/cookies.js";
 import { signAccessToken } from "../auth/jwt.js";
 import {
   createRateLimiter,
@@ -55,12 +56,7 @@ export const loginDemoRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = as
   });
 
   function refreshCookieOptions() {
-    return {
-      httpOnly: true,
-      sameSite: "strict" as const,
-      secure: config.NODE_ENV === "production",
-      path: "/api/v1/auth",
-    };
+    return buildRefreshCookieOptions(config);
   }
 
   function setRefreshCookie(reply: FastifyReply, token: string) {

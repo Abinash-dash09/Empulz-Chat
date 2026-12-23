@@ -265,6 +265,9 @@ importers:
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
+      sharp:
+        specifier: ^0.35.6
+        version: 0.35.6(@types/node@24.19.2)
     devDependencies:
       '@types/adm-zip':
         specifier: ^0.6.0

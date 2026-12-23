@@ -74,6 +74,7 @@ import {
 import { createWsTicket, type ValkeyTicketClient } from "./ws-ticket.js";
 import { createRateLimiter, extractClientIp, type ValkeyRateLimitClient } from "./rate-limiter.js";
 import { recordAccountAuditLog } from "./audit.js";
+import { buildRefreshCookieOptions } from "./cookies.js";
 import { createRequireAuth } from "./middleware.js";
 import {
   createBlockLoginDemoEmailBodyPreHandler,
@@ -208,13 +209,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
   }
 
   function refreshCookieOptions() {
-    const crossDomain = Boolean(config.COOKIE_CROSS_DOMAIN);
-    return {
-      httpOnly: true,
-      sameSite: crossDomain ? ("none" as const) : ("strict" as const),
-      secure: crossDomain ? true : config.NODE_ENV === "production",
-      path: "/api/v1/auth",
-    };
+    return buildRefreshCookieOptions(config);
   }
 
   // Helper to set the standard HttpOnly refresh cookie

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { API_BASE_URL } from "../lib/env";
 
 export interface AuthUser {
   id: string;
@@ -22,6 +23,8 @@ export interface AuthState {
   bootstrap: () => Promise<void>;
   logout: () => Promise<void>;
 }
+
+const BOOTSTRAP_TIMEOUT_MS = 75_000;
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   status: "bootstrapping",
@@ -54,14 +57,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   bootstrap: async () => {
     try {
-      // 1. Silent refresh using HttpOnly cookie via same-origin proxy
-      const refreshRes = await fetch("/api/v1/auth/refresh", {
+      const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(BOOTSTRAP_TIMEOUT_MS),
       });
 
-      if (!refreshRes.ok) {
+      if (refreshRes.status === 401 || refreshRes.status === 403) {
         get().clearAuth();
+        return;
+      }
+
+      if (!refreshRes.ok) {
+        // 5xx or transient gateway error (e.g. Render cold start) must not log the user out
         return;
       }
 
@@ -72,16 +81,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return;
       }
 
-      // 2. Fetch current user profile with received access token
-      const meRes = await fetch("/api/v1/me", {
+      const meRes = await fetch(`${API_BASE_URL}/me`, {
         method: "GET",
+        credentials: "include",
         headers: {
           Authorization: `Bearer ${token}`,
         },
+        signal: AbortSignal.timeout(BOOTSTRAP_TIMEOUT_MS),
       });
 
-      if (!meRes.ok) {
+      if (meRes.status === 401 || meRes.status === 403) {
         get().clearAuth();
+        return;
+      }
+
+      if (!meRes.ok) {
         return;
       }
 
@@ -92,15 +106,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         get().clearAuth();
       }
     } catch {
-      get().clearAuth();
+      // Network error or timeout (e.g. Render cold start) must not log the user out
     }
   },
 
   logout: async () => {
     try {
       const token = get().accessToken;
-      await fetch("/api/v1/auth/logout", {
+      await fetch(`${API_BASE_URL}/auth/logout`, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
