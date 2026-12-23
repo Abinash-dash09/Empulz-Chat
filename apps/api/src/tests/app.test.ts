@@ -428,4 +428,30 @@ describe("Fastify API Shell - Unit Tests with Fake Dependencies", () => {
       buildApp({ db: healthyDb, valkey: healthyValkey, config: prodConfig }, { logger: false }),
     ).rejects.toThrow(/AUTO_VERIFY_EMAIL cannot be enabled/);
   });
+
+  // 15. CORS preflight from WEB_ORIGIN allows PATCH and DELETE
+  it("OPTIONS preflight from WEB_ORIGIN allows PATCH and DELETE methods", async () => {
+    const app = await buildApp(
+      { db: healthyDb, valkey: healthyValkey, config: testConfig },
+      { logger: false },
+    );
+
+    for (const method of ["PATCH", "DELETE"] as const) {
+      const res = await app.inject({
+        method: "OPTIONS",
+        url: "/api/v1/workspaces/01936c00-0000-7000-8000-000000000001",
+        headers: {
+          origin: testConfig.WEB_ORIGIN,
+          "access-control-request-method": method,
+        },
+      });
+
+      expect(res.statusCode).toBe(204);
+      expect(res.headers["access-control-allow-origin"]).toBe(testConfig.WEB_ORIGIN);
+      expect(res.headers["access-control-allow-credentials"]).toBe("true");
+      const allowMethods = String(res.headers["access-control-allow-methods"] ?? "");
+      expect(allowMethods).toContain("PATCH");
+      expect(allowMethods).toContain("DELETE");
+    }
+  });
 });

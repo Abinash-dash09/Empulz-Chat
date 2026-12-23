@@ -93,7 +93,7 @@ export const serverEnvSchema = z
     ),
     TURNSTILE_SECRET_KEY: optionalNonEmptyString,
     DATABASE_URL: postgresUrl,
-    DATABASE_MIGRATION_URL: postgresUrl,
+    DATABASE_MIGRATION_URL: postgresUrl.optional(),
     VALKEY_URL: valkeyUrl.optional().default("redis://localhost:6379"),
     AUTO_VERIFY_EMAIL: booleanFlag,
     LOGIN_DEMO_ENABLED: booleanFlag, // LOGIN-DEMO (removable)

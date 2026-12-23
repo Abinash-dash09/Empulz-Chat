@@ -8,6 +8,7 @@ import type { AppDependencies } from "../app.js";
 import { createRequireAuth } from "../auth/middleware.js";
 import { createRequireWorkspaceMember, replyIfTimedOut } from "../authz/index.js";
 import { withTenantContext } from "../security/rls-context.js";
+import { processMediaAttachment } from "./media-processor.js";
 import {
   attachmentDtoSchema,
   attachmentParamSchema,
@@ -196,6 +197,41 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             requestId: request.id,
           },
         });
+      }
+
+      if (!deps.mediaDispatcher) {
+        try {
+          const outcome = await processMediaAttachment(
+            {
+              attachmentId: existing.id,
+              workspaceId,
+              storageKey: existing.storage_key,
+              mimeType: existing.mime_type,
+            },
+            { db: pool, storageService, logger: request.log },
+          );
+          if (outcome.quarantineStatus === "infected") {
+            return reply.status(422).send({
+              error: {
+                code: "ATTACHMENT_INFECTED",
+                message: "Attachment failed security scan and was quarantined",
+                requestId: request.id,
+              },
+            });
+          }
+        } catch (err) {
+          request.log.warn(
+            { err, attachmentId: existing.id },
+            "Inline media processing failed; rejecting upload",
+          );
+          return reply.status(422).send({
+            error: {
+              code: "IMAGE_PROCESSING_FAILED",
+              message: "Image could not be safely processed; upload rejected",
+              requestId: request.id,
+            },
+          });
+        }
       }
 
       const completed = await withTenantContext(
@@ -405,28 +441,33 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
       if (!decodedKey.startsWith("export--") && !decodedKey.startsWith("ws-export--")) {
         const prefixWorkspaceId = decodedKey.split("--")[0];
         if (prefixWorkspaceId && z.string().uuid().safeParse(prefixWorkspaceId).success) {
-          const quarantined = await withTenantContext(
+          const attCheck = await withTenantContext(
             pool,
             { workspaceId: prefixWorkspaceId },
             async (_tx, client) => {
-              const res = await client.query<{ quarantine_status: string }>(
-                `SELECT quarantine_status
+              const res = await client.query<{ quarantine_status: string; status: string }>(
+                `SELECT quarantine_status, status
                  FROM attachments
                  WHERE (storage_key = $1 OR thumbnail_storage_key = $1)
                    AND workspace_id = $2
                  LIMIT 1`,
                 [decodedKey, prefixWorkspaceId],
               );
-              return res.rows[0]?.quarantine_status === "infected";
+              return res.rows[0] ?? null;
             },
           );
-          if (quarantined) {
+          if (attCheck?.quarantine_status === "infected") {
             return reply.status(403).send({
               error: {
                 code: "ATTACHMENT_INFECTED",
                 message: "Attachment has been quarantined and cannot be served",
                 requestId: request.id,
               },
+            });
+          }
+          if (attCheck && attCheck.status !== "ready") {
+            return reply.status(404).send({
+              error: { code: "NOT_FOUND", message: "File not found", requestId: request.id },
             });
           }
         }

@@ -31,7 +31,6 @@ import {
   X,
 } from "lucide-react";
 import { createChannelSchema, hasRole, type ChannelCategoryDto } from "@empulz/shared";
-import { PreviewTools } from "../../features/meetings/PreviewTools";
 import { useUpcomingMeeting } from "../../features/meetings/useUpcomingMeeting";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -515,11 +514,6 @@ export function ChannelSidebar({
                 Privacy
               </Link>
             </div>
-            {import.meta.env.DEV && (
-              <div className="px-2 pt-1 border-t border-[var(--border-hairline)]">
-                <PreviewTools />
-              </div>
-            )}
           </div>
         )}
       </div>

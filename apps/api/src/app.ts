@@ -392,7 +392,16 @@ export async function buildApp(
       }
     },
     credentials: true,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
     exposedHeaders: ["set-cookie", "authorization", "x-request-id"],
+  });
+
+  // Prevent Vercel CDN / shared proxies from caching authenticated API responses
+  app.addHook("onSend", async (request, reply, payload) => {
+    if (request.url.startsWith("/api/v1/") && !reply.hasHeader("cache-control")) {
+      reply.header("Cache-Control", "private, no-store");
+    }
+    return payload;
   });
 
   // Origin check hook: for POST/PUT/PATCH/DELETE, require Origin header matching allowed origins, else 403

@@ -60,41 +60,56 @@ export async function fetchReady(): Promise<ReadyResponse> {
   return res.json();
 }
 
-// Single-flight refresh promise tracking concurrent 401s
-let singleFlightRefreshPromise: Promise<string | null> | null = null;
+interface RefreshAttemptResult {
+  token: string | null;
+  unauthorized: boolean;
+}
 
-export async function requestTokenRefresh(): Promise<string | null> {
+// Single-flight refresh promise tracking concurrent 401s
+let singleFlightRefreshPromise: Promise<RefreshAttemptResult> | null = null;
+
+async function attemptTokenRefresh(): Promise<RefreshAttemptResult> {
   if (singleFlightRefreshPromise) {
     return singleFlightRefreshPromise;
   }
 
-  singleFlightRefreshPromise = (async () => {
+  singleFlightRefreshPromise = (async (): Promise<RefreshAttemptResult> => {
     try {
       const res = await fetch(`${API_BASE}/auth/refresh`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(75_000),
       });
 
+      if (res.status === 401 || res.status === 403) {
+        return { token: null, unauthorized: true };
+      }
+
       if (!res.ok) {
-        return null;
+        return { token: null, unauthorized: false };
       }
 
       const data = await res.json();
       const newToken = data.accessToken;
       if (typeof newToken === "string" && newToken.length > 0) {
         useAuthStore.getState().setAccessToken(newToken);
-        return newToken;
+        return { token: newToken, unauthorized: false };
       }
-      return null;
+      return { token: null, unauthorized: true };
     } catch {
-      return null;
+      return { token: null, unauthorized: false };
     } finally {
       singleFlightRefreshPromise = null;
     }
   })();
 
   return singleFlightRefreshPromise;
+}
+
+export async function requestTokenRefresh(): Promise<string | null> {
+  const result = await attemptTokenRefresh();
+  return result.token;
 }
 
 export function handleRefreshFailure(): void {
@@ -173,13 +188,14 @@ export async function apiClient<T>(
     !endpoint.includes("/auth/refresh") &&
     !endpoint.includes("/auth/signup")
   ) {
-    const newToken = await requestTokenRefresh();
-    if (newToken) {
+    const refreshResult = await attemptTokenRefresh();
+    if (refreshResult.token) {
       return apiClient<T>(endpoint, options, true);
-    } else {
-      handleRefreshFailure();
-      throw await parseApiError(res);
     }
+    if (refreshResult.unauthorized) {
+      handleRefreshFailure();
+    }
+    throw await parseApiError(res);
   }
 
   if (!res.ok) {

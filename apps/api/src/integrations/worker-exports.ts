@@ -39,3 +39,11 @@ export { purgeExpiredGuestMemberships } from "../workspaces/guest-expiry.js";
 export { runDailyAnalyticsRollup } from "../analytics/rollup-service.js";
 export { IMPORTER_QUEUE_NAME, processWorkspaceImport } from "../importer/import-service.js";
 export { isDesktopHeartbeatActive } from "../notifications/push-suppression.js";
+export {
+  EICAR_TEST_SIGNATURE,
+  processMediaAttachment,
+  THUMBNAIL_MAX_DIMENSION,
+  THUMBNAIL_WEBP_QUALITY,
+  type ProcessMediaDeps,
+  type ProcessMediaOutcome,
+} from "../storage/media-processor.js";

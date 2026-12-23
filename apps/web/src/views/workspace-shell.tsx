@@ -9,16 +9,14 @@ import {
   Menu,
   RefreshCw,
   Search,
-  Video,
   WifiOff,
 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { WorkspaceRail } from "../components/workspace/workspace-rail";
 import { ChannelSidebar } from "../components/workspace/channel-sidebar";
 import { ChannelArea } from "../components/workspace/channel-area";
-import { formatMeetingTime } from "../features/meetings/MeetingBanner";
+import { MeetingsView } from "../features/meetings/MeetingsView";
 import { MEETING_CHANNEL } from "../features/meetings/meetingConfig";
-import { useUpcomingMeeting } from "../features/meetings/useUpcomingMeeting";
 import { ChannelMembersDrawer } from "../components/workspace/channel-members-drawer";
 import { ThreadDrawer } from "../components/chat/thread-drawer";
 import { PinnedMessagesDrawer } from "../components/chat/pinned-messages-drawer";
@@ -60,7 +58,6 @@ export function WorkspaceShell() {
 
   const currentUserId = useAuthStore((s) => s.user?.id ?? "");
   const isOnline = useNetworkStore((s) => s.isOnline);
-  const meetingController = useUpcomingMeeting();
   const wsStatus = useNetworkStore((s) => s.wsStatus);
   const drawerOpen = useUiStore((s) => s.drawerOpen);
   const setDrawerOpen = useUiStore((s) => s.setDrawerOpen);
@@ -733,120 +730,14 @@ export function WorkspaceShell() {
               )}
             </main>
           ) : mainNavFilter === "meetings" ? (
-            <main
-              id="main-content"
-              className="flex-1 min-w-0 lg:min-w-[480px] h-full flex flex-col bg-[var(--bg-canvas)] overflow-y-auto p-4 sm:p-6"
-            >
-              <div className="max-w-[760px] mx-auto w-full space-y-4">
-                <div className="bg-surface border border-[var(--border-hairline)] rounded-[var(--radius-card)] p-5 shadow-[var(--shadow-sm)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-start gap-3 min-w-0">
-                    <button
-                      type="button"
-                      aria-label="Open navigation menu"
-                      aria-expanded={mobileSidebarOpen}
-                      onClick={() => setMobileSidebarOpen(true)}
-                      className="lg:hidden inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
-                    >
-                      <Menu className="h-5 w-5" aria-hidden="true" />
-                    </button>
-                    <div>
-                      <h1 className="font-display font-semibold text-[18px] text-text">
-                        Meetings · Google Meet
-                      </h1>
-                      <p className="text-[13px] text-muted mt-0.5">
-                        Active rooms and upcoming Google Meet sessions in {activeWorkspace.name}
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setMainNavFilter("channel")}
-                    className="shrink-0"
-                  >
-                    Back to #{activeChannel?.name ?? "general"}
-                  </Button>
-                </div>
-
-                {meetingController.isInvited && meetingController.meeting ? (
-                  <div className="bg-surface border border-[var(--border-hairline)] rounded-[var(--radius-card)] p-5 shadow-[var(--shadow-sm)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      {meetingController.meeting.status === "in_progress" ? (
-                        <div className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-forest mb-1">
-                          <span className="w-2 h-2 rounded-full bg-forest animate-pulse" />
-                          <span>Live Now · Google Meet</span>
-                        </div>
-                      ) : (
-                        <div className="text-[12.5px] font-medium text-muted mb-1">
-                          Today · {formatMeetingTime(meetingController.meeting.startsAt)} (
-                          {meetingController.meeting.timezone})
-                        </div>
-                      )}
-                      <h2 className="font-display font-semibold text-[18px] text-text">
-                        {meetingController.meeting.title}
-                      </h2>
-                      <p className="text-[13.5px] text-[var(--text-secondary)] mt-0.5">
-                        {meetingController.meeting.attendees.map((a) => a.name).join(", ")} ·{" "}
-                        {formatMeetingTime(meetingController.meeting.startsAt)} –{" "}
-                        {formatMeetingTime(meetingController.meeting.endsAt)}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMainNavFilter("channel");
-                          meetingController.markMentionsAsRead();
-                          navigate(meetingController.openChannel(workspaceId));
-                        }}
-                        className="mt-2 text-[12.5px] font-medium text-primary hover:underline cursor-pointer"
-                      >
-                        Open meeting channel →
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      {meetingController.meeting.status === "in_progress" ? (
-                        <button
-                          type="button"
-                          onClick={meetingController.join}
-                          className="px-4 py-2 rounded-[var(--radius-control)] bg-forest text-primary-foreground text-[13.5px] font-medium hover:opacity-95 transition-opacity cursor-pointer"
-                        >
-                          Join Room
-                        </button>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={meetingController.toggleReminder}
-                            className="px-4 py-2 rounded-[var(--radius-control)] bg-subtle border border-[var(--border-hairline)] text-[13.5px] font-medium text-text hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-                          >
-                            {meetingController.meeting.remindBeforeMinutes !== null
-                              ? "Reminder set (5m before)"
-                              : "Remind me"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={meetingController.join}
-                            className="px-4 py-2 rounded-[var(--radius-control)] bg-forest text-primary-foreground text-[13.5px] font-medium hover:opacity-95 transition-opacity cursor-pointer"
-                          >
-                            Join Room
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="bg-surface/60 border border-dashed border-[var(--border-hairline)] rounded-[var(--radius-modal)] p-10 text-center space-y-2">
-                    <Video className="h-8 w-8 text-muted mx-auto" aria-hidden="true" />
-                    <h2 className="font-display font-semibold text-[18px] text-text">
-                      No upcoming meetings
-                    </h2>
-                    <p className="text-[13.5px] text-[var(--text-secondary)] max-w-sm mx-auto">
-                      When a Google Meet session is scheduled or active, it will appear here.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </main>
+            <MeetingsView
+              workspaceId={workspaceId}
+              workspaceName={activeWorkspace.name}
+              backChannelName={activeChannel?.name ?? "general"}
+              onBackToChannel={() => setMainNavFilter("channel")}
+              onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+              mobileSidebarOpen={mobileSidebarOpen}
+            />
           ) : channelsQuery.isError ? (
             <main id="main-content" className="flex-1 flex items-center justify-center p-6">
               <div role="alert" className="text-center space-y-3">

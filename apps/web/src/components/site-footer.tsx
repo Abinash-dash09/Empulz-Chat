@@ -1,7 +1,6 @@
 import React from "react";
 import { Link } from "react-router";
 import { BRAND_NAME } from "@empulz/shared";
-import { PreviewTools } from "../features/meetings/PreviewTools";
 
 interface SiteFooterProps {
   className?: string;
@@ -19,7 +18,6 @@ export function SiteFooter({ className = "" }: SiteFooterProps) {
           <span>
             &copy; {year} {BRAND_NAME}
           </span>
-          {import.meta.env.DEV && <PreviewTools />}
         </div>
         <nav aria-label="Legal navigation" className="flex items-center gap-4">
           <Link
