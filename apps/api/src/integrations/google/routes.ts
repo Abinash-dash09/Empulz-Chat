@@ -17,6 +17,7 @@ import { syncUserCalendar } from "./sync-service.js";
 
 const GCAL_STATE_PREFIX = "gcal:";
 const ON_DEMAND_SYNC_COOLDOWN_MS = 60_000;
+const MANUAL_SYNC_COOLDOWN_SECONDS = 10;
 
 const authUrlQuerySchema = z.object({
   workspaceId: z.string().uuid().optional(),
@@ -506,8 +507,19 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
     },
     async (request, reply) => {
       const userId = request.principal!.userId;
-      const outcome = await tryOnDemandSync(userId);
-      if (!outcome.connected) {
+      const conn = await withTenantContext(pool, { userId }, async (_tx, client) => {
+        const res = await client.query<{ id: string; last_synced_at: Date | null }>(
+          `SELECT id, last_synced_at
+           FROM user_calendar_connections
+           WHERE user_id = $1
+           ORDER BY created_at DESC
+           LIMIT 1`,
+          [userId],
+        );
+        return res.rows[0] ?? null;
+      });
+
+      if (!conn) {
         return reply.status(404).send({
           error: {
             code: "NOT_FOUND",
@@ -517,10 +529,65 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
         });
       }
 
-      return reply.status(200).send({
-        ok: !outcome.syncError,
-        ...outcome,
-      });
+      const manualKey = `gcal:manual-sync:${userId}`;
+      const valkeySet = (valkey as { set?: (...args: unknown[]) => Promise<unknown> }).set;
+      if (typeof valkeySet === "function") {
+        try {
+          const setRes = await valkeySet.call(
+            valkey,
+            manualKey,
+            "1",
+            "EX",
+            MANUAL_SYNC_COOLDOWN_SECONDS,
+            "NX",
+          );
+          if (setRes !== "OK") {
+            return reply.status(429).send({
+              error: {
+                code: "RATE_LIMITED",
+                message: "Please wait 10 seconds before syncing Google Calendar again.",
+                requestId: request.id,
+              },
+              ok: false,
+              rateLimited: true,
+              syncedEventsCount: 0,
+              lastSyncedAt: conn.last_synced_at ? conn.last_synced_at.toISOString() : null,
+            });
+          }
+        } catch {
+          // Ignore Valkey errors and allow manual sync to proceed
+        }
+      }
+
+      try {
+        const result = await syncUserCalendar(pool, userId, conn.id, {
+          clientId: config.GOOGLE_CLIENT_ID,
+          clientSecret: config.GOOGLE_CLIENT_SECRET,
+          fetchImpl,
+        });
+        return reply.status(200).send({
+          ok: true,
+          rateLimited: false,
+          syncedEventsCount: result.syncedEventsCount,
+          lastSyncedAt: result.lastSyncedAt,
+        });
+      } catch (err) {
+        const isExpired = err instanceof GoogleAuthExpiredError;
+        return reply.status(isExpired ? 401 : 502).send({
+          error: {
+            code: isExpired ? "GOOGLE_AUTH_EXPIRED" : "GOOGLE_SYNC_FAILED",
+            message: isExpired
+              ? "Google Calendar access expired. Please reconnect."
+              : "Could not sync from Google Calendar.",
+            requestId: request.id,
+          },
+          ok: false,
+          rateLimited: false,
+          accessExpired: isExpired,
+          syncedEventsCount: 0,
+          lastSyncedAt: conn.last_synced_at ? conn.last_synced_at.toISOString() : null,
+        });
+      }
     },
   );
 

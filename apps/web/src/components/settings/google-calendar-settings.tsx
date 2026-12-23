@@ -92,7 +92,8 @@ export function GoogleCalendarSettings() {
     try {
       const res = await triggerCalendarSync();
       await queryClient.invalidateQueries({ queryKey: CALENDAR_STATUS_QUERY_KEY });
-      showToast(`Synced ${res.syncedEventsCount} calendar events.`);
+      const count = typeof res.syncedEventsCount === "number" ? res.syncedEventsCount : 0;
+      showToast(`Synced ${count} calendar events.`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to sync calendar", "error");
     } finally {

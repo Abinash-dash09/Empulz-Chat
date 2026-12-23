@@ -1,11 +1,17 @@
 import crypto from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import pg from "pg";
+import { Redis } from "ioredis";
 import { buildApp } from "../app.js";
 import { getConfig } from "../config.js";
 import { signAccessToken } from "../auth/jwt.js";
 import { generateOpaqueToken, hashRefreshToken } from "../auth/tokens.js";
-import { getTestMigrationUrl, getTestRuntimeUrl, setupTestDatabase } from "../db/test-setup.js";
+import {
+  getTestMigrationUrl,
+  getTestRuntimeUrl,
+  getTestValkeyUrl,
+  setupTestDatabase,
+} from "../db/test-setup.js";
 import { encryptOAuthToken } from "../integrations/google/crypto.js";
 import { createMemoryValkeyClient } from "../realtime/memory-valkey.js";
 import { withTenantContext } from "../security/rls-context.js";
@@ -286,6 +292,93 @@ describe("Google Calendar On-Demand Sync & RLS Isolation", () => {
       expect(eventsA.some((e) => e.summary.includes("Bob"))).toBe(false);
     } finally {
       await app.close();
+    }
+  });
+
+  it("allows immediate manual sync after automatic sync and applies 10s manual cooldown on both memory shim and real Valkey", async () => {
+    const startFuture = new Date(Date.now() + 30 * 60_000).toISOString();
+    const endFuture = new Date(Date.now() + 90 * 60_000).toISOString();
+
+    for (const mode of ["memory", "valkey"] as const) {
+      const user = await createAuthedUser(`manual-${mode}@test.local`, `Manual ${mode}`);
+      await seedConnection(user.userId, `manual-${mode}@gmail.com`, null);
+
+      const fetchImpl = vi.fn(async () => {
+        return new Response(
+          JSON.stringify({
+            nextSyncToken: `tok-${mode}`,
+            items: [
+              {
+                id: `evt-${mode}-1`,
+                status: "confirmed",
+                summary: "Sync Test Event",
+                start: { dateTime: startFuture },
+                end: { dateTime: endFuture },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      });
+
+      const realValkey = mode === "valkey" ? new Redis(getTestValkeyUrl()) : null;
+      if (realValkey) {
+        await realValkey.del(`gcal:ondemand:${user.userId}`, `gcal:manual-sync:${user.userId}`);
+      }
+      const valkey = realValkey ?? createMemoryValkeyClient();
+
+      const app = await buildApp(
+        { db: runtimePool, valkey, config, fetchImpl: fetchImpl as unknown as typeof fetch },
+        { logger: false },
+      );
+
+      try {
+        // 1. Automatic sync via GET /events
+        const autoRes = await app.inject({
+          method: "GET",
+          url: "/api/v1/integrations/google/events",
+          headers: { authorization: `Bearer ${user.token}` },
+        });
+        expect(autoRes.statusCode).toBe(200);
+        expect(autoRes.json<{ rateLimited: boolean }>().rateLimited).toBe(false);
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+        // 2. Immediate manual sync via POST /sync must still run and return syncedEventsCount
+        const manualRes1 = await app.inject({
+          method: "POST",
+          url: "/api/v1/integrations/google/sync",
+          headers: { origin: config.WEB_ORIGIN, authorization: `Bearer ${user.token}` },
+          payload: {},
+        });
+        expect(manualRes1.statusCode).toBe(200);
+        expect(manualRes1.json()).toMatchObject({
+          ok: true,
+          rateLimited: false,
+          syncedEventsCount: 1,
+        });
+        expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+        // 3. Second immediate manual sync within 10s hits manual cooldown with clear 429 & syncedEventsCount: 0
+        const manualRes2 = await app.inject({
+          method: "POST",
+          url: "/api/v1/integrations/google/sync",
+          headers: { origin: config.WEB_ORIGIN, authorization: `Bearer ${user.token}` },
+          payload: {},
+        });
+        expect(manualRes2.statusCode).toBe(429);
+        expect(manualRes2.json()).toMatchObject({
+          ok: false,
+          rateLimited: true,
+          syncedEventsCount: 0,
+        });
+        expect(fetchImpl).toHaveBeenCalledTimes(2);
+      } finally {
+        await app.close();
+        if (realValkey) {
+          await realValkey.del(`gcal:ondemand:${user.userId}`, `gcal:manual-sync:${user.userId}`);
+          await realValkey.quit();
+        }
+      }
     }
   });
 });
