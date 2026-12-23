@@ -90,7 +90,7 @@ _(Optional 3rd non-member test user: `charlie@acme.test` / `Password123!`, Membe
 
 ## 4. Known Limitations & Demo Debt
 
-These intentional Demo Cut shortcuts are tracked in `STATUS.md` before Phase 0–9 hardening:
+These intentional Demo Cut shortcuts applied before Phase 0–9 hardening:
 
 - **Event Replay Catch-up:** Real-time WS delivery uses fire-and-forget Valkey Pub/Sub; clients catch up on reconnect/focus via keyset `GET /messages?after=` plus latest-page reconcile (`seq` + `channel_events` log arrives in Phase 3).
 - **Roles & Permissions:** Workspace roles use a single hardcoded `workspace_members.role` column (`owner` / `admin` / `member`) behind the shared `canAccessChannel` seam (upgraded to custom roles & permission bitfields in Phase 2).

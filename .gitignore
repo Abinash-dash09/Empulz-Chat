@@ -19,3 +19,12 @@ coverage/
 # local data
 .data/
 .storage/
+
+# private / local-only agent, status, and UI reference files
+STATUS.md
+.agents/
+.cursor/
+skills-lock.json
+Empulz changes/
+changes/
+docs/ui-changes-plan.md

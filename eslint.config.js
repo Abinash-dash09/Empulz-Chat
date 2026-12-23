@@ -12,6 +12,7 @@ export default tseslint.config(
       "**/coverage/**",
       "**/drizzle/meta/**",
       "**/public/**",
+      "Empulz changes/**",
     ],
   },
   js.configs.recommended,
@@ -30,12 +31,12 @@ export default tseslint.config(
       "@typescript-eslint/consistent-type-imports": "error",
       "no-console": "warn",
       eqeqeq: ["error", "always"],
-      // Banned pattern from STATUS.md: never render raw HTML
+      // Rich Content Hardening: never render raw HTML
       "no-restricted-syntax": [
         "error",
         {
           selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
-          message: "dangerouslySetInnerHTML is banned (see STATUS.md, Rich Content Hardening).",
+          message: "dangerouslySetInnerHTML is banned (Rich Content Hardening).",
         },
       ],
     },

@@ -6,7 +6,7 @@
    ```bash
    pg_dump "$DATABASE_MIGRATION_URL" --format=custom --no-owner --no-acl -f empulz-backup-$(date +%Y%m%d).dump
    ```
-2. **Export existing Railway env vars** so you can paste them into Render (`sync: false` secrets).
+2. **Gather existing env vars** from your password manager or current Render environment so you can paste them into Render (`sync: false` secrets).
 3. **Leave `DATABASE_MIGRATION_URL` unset on Render**: `Dockerfile.api` automatically runs `migrate-prod.ts` on boot whenever `DATABASE_MIGRATION_URL` is set, so omit it in Render to avoid running migrations on every cold start.
 
 ## 2. Object Storage (Stopgap vs. Cloudflare R2)

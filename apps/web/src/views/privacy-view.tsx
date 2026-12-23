@@ -161,9 +161,7 @@ export function PrivacyView() {
         <h2 id="service-providers-and-third-parties">6. Service Providers and Third Parties</h2>
         <p>We share data with providers that help us run the Service, only as needed:</p>
         <ul>
-          <li>
-            Hosting and infrastructure: Vercel (frontend) and Railway (API and background workers).
-          </li>
+          <li>Hosting and infrastructure: Vercel (frontend) and Render (API hosting).</li>
           <li>
             Database, cache and storage: PostgreSQL (e.g., Supabase), Redis/Valkey (e.g., Upstash),
             and S3-compatible object storage (e.g., AWS S3, Cloudflare R2 or Supabase Storage) for
