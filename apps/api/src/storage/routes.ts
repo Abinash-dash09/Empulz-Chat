@@ -406,7 +406,7 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         });
       }
 
-      const activeSession = await db.query<{ id: string }>(
+      const activeSession = await db.query(
         `SELECT id FROM sessions
          WHERE id = $1
            AND user_id = $2
@@ -552,9 +552,8 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               const channelCheck = await canAccessChannel(
                 client,
                 {
-                  workspaceId: prefixWorkspaceId,
                   userId: sessionPrincipal.userId,
-                  role: memberRole,
+                  workspaceRole: memberRole,
                 },
                 channelId,
                 "read",
