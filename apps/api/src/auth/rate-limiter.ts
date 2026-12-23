@@ -42,8 +42,7 @@ export function extractClientIp(
   trustProxy: boolean,
   originSecret?: string,
 ): string {
-  const proxyTrusted =
-    trustProxy && (!originSecret || hasValidOriginSecret(req, originSecret));
+  const proxyTrusted = trustProxy && (!originSecret || hasValidOriginSecret(req, originSecret));
   if (proxyTrusted) {
     const cf = req.headers["cf-connecting-ip"];
     if (typeof cf === "string" && isValidPublicIp(cf)) return cf.trim();

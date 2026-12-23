@@ -104,9 +104,18 @@ describe("Phase 9 Account Lifecycle & GDPR Data Export Integration Tests", () =>
       payload: { email, password, displayName },
     });
     expect(res.statusCode).toBe(201);
-    return res.json() as {
-      accessToken: string;
-      user: { id: string; email: string; displayName: string };
+    const setCookies = Array.isArray(res.headers["set-cookie"])
+      ? res.headers["set-cookie"]
+      : res.headers["set-cookie"]
+        ? [res.headers["set-cookie"]]
+        : [];
+    const fileCookie = setCookies.find((c) => c.startsWith("file_session="))?.split(";")[0];
+    return {
+      ...(res.json() as {
+        accessToken: string;
+        user: { id: string; email: string; displayName: string };
+      }),
+      fileCookie,
     };
   }
 
@@ -219,6 +228,7 @@ describe("Phase 9 Account Lifecycle & GDPR Data Export Integration Tests", () =>
     const downloadRes = await app.inject({
       method: "GET",
       url: completedJob.downloadUrl,
+      headers: alice.fileCookie ? { cookie: alice.fileCookie } : undefined,
     });
     expect(downloadRes.statusCode).toBe(200);
     expect(downloadRes.headers["content-disposition"]).toContain("attachment");

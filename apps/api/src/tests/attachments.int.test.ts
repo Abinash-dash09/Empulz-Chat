@@ -15,6 +15,7 @@ import {
 import { buildApp } from "../app.js";
 import { getConfig } from "../config.js";
 import { signAccessToken } from "../auth/jwt.js";
+import { FILE_SESSION_COOKIE_NAME, signFileCookieToken } from "../auth/cookies.js";
 import { withTenantContext } from "../security/rls-context.js";
 import {
   getTestMigrationUrl,
@@ -169,7 +170,8 @@ describe("Attachments Presigned Upload & Message Linking Integration Tests (DC-S
     );
 
     const token = await signAccessToken({ userId, sessionId }, config.JWT_ACCESS_SECRET);
-    return { userId, sessionId, token, email, displayName };
+    const fileCookie = `${FILE_SESSION_COOKIE_NAME}=${signFileCookieToken({ userId, sessionId }, config.JWT_ACCESS_SECRET)}`;
+    return { userId, sessionId, token, fileCookie, email, displayName };
   }
 
   async function createWorkspace(ownerToken: string, name: string) {
@@ -372,6 +374,7 @@ describe("Attachments Presigned Upload & Message Linking Integration Tests (DC-S
     const dlRes = await app.inject({
       method: "GET",
       url: completed.url,
+      headers: { cookie: alice.fileCookie },
     });
     expect(dlRes.statusCode).toBe(200);
     expect(dlRes.headers["content-type"]).toBe("image/png");

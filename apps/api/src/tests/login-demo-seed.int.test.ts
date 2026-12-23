@@ -194,6 +194,12 @@ describe("Login Demo Seed & Reset Integration Tests (sub-phase 2)", () => {
       });
       expect(loginRes.statusCode).toBe(200);
       const { accessToken } = loginRes.json<{ accessToken: string }>();
+      const setCookies = Array.isArray(loginRes.headers["set-cookie"])
+        ? loginRes.headers["set-cookie"]
+        : loginRes.headers["set-cookie"]
+          ? [loginRes.headers["set-cookie"]]
+          : [];
+      const fileCookie = setCookies.find((c) => c.startsWith("file_session="))?.split(";")[0];
 
       const wsRes = await app.inject({
         method: "GET",
@@ -256,6 +262,7 @@ describe("Login Demo Seed & Reset Integration Tests (sub-phase 2)", () => {
         method: "GET",
         url: imgAtt!.url,
         remoteAddress: nextIp(),
+        headers: fileCookie ? { cookie: fileCookie } : undefined,
       });
       expect(fileRes.statusCode).toBe(200);
       expect(fileRes.rawPayload.subarray(0, 4).equals(Buffer.from([137, 80, 78, 71]))).toBe(true);

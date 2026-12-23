@@ -101,9 +101,18 @@ describe("Workspace Data Exports & 30-Day Account Deletion Lifecycle", () => {
       payload: { email, password, displayName },
     });
     expect(res.statusCode).toBe(201);
-    return res.json() as {
-      accessToken: string;
-      user: { id: string; email: string; displayName: string };
+    const setCookies = Array.isArray(res.headers["set-cookie"])
+      ? res.headers["set-cookie"]
+      : res.headers["set-cookie"]
+        ? [res.headers["set-cookie"]]
+        : [];
+    const fileCookie = setCookies.find((c) => c.startsWith("file_session="))?.split(";")[0];
+    return {
+      ...(res.json() as {
+        accessToken: string;
+        user: { id: string; email: string; displayName: string };
+      }),
+      fileCookie,
     };
   }
 
@@ -211,6 +220,7 @@ describe("Workspace Data Exports & 30-Day Account Deletion Lifecycle", () => {
     const downloadRes = await app.inject({
       method: "GET",
       url: statusBody.export.downloadUrl!,
+      headers: owner.fileCookie ? { cookie: owner.fileCookie } : undefined,
     });
     expect(downloadRes.statusCode).toBe(200);
     expect(downloadRes.rawPayload.equals(zipBuffer)).toBe(true);
