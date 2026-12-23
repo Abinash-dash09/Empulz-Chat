@@ -247,14 +247,7 @@ export function useUpcomingMeeting(options?: { enableTicker?: boolean; workspace
       snoozedUntil,
       remindBeforeMinutes,
     };
-  }, [
-    isMuted,
-    isMutedInPreview,
-    meetingSource,
-    remindBeforeMinutes,
-    snoozedUntil,
-    status,
-  ]);
+  }, [isMuted, isMutedInPreview, meetingSource, remindBeforeMinutes, snoozedUntil, status]);
 
   useEffect(() => {
     if (!enableTicker || !meetingSource || status === "ended") return;

@@ -441,7 +441,8 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
     }
 
     const lastSyncedMs = conn.last_synced_at ? conn.last_synced_at.getTime() : 0;
-    const withinDbCooldown = lastSyncedMs > 0 && Date.now() - lastSyncedMs < ON_DEMAND_SYNC_COOLDOWN_MS;
+    const withinDbCooldown =
+      lastSyncedMs > 0 && Date.now() - lastSyncedMs < ON_DEMAND_SYNC_COOLDOWN_MS;
     const cooldownKey = `gcal:ondemand:${userId}`;
     let withinValkeyCooldown = false;
     const valkeySet = (valkey as { set?: (...args: unknown[]) => Promise<unknown> }).set;
@@ -529,7 +530,8 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
     {
       ...openApiDoc({
         tags: ["Integrations"],
-        summary: "List upcoming Google Calendar events for the authenticated user (with 1/min on-demand sync)",
+        summary:
+          "List upcoming Google Calendar events for the authenticated user (with 1/min on-demand sync)",
         bearerAuth: true,
         response: { 200: genericOkSchema },
       }),

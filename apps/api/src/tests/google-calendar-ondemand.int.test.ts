@@ -5,11 +5,7 @@ import { buildApp } from "../app.js";
 import { getConfig } from "../config.js";
 import { signAccessToken } from "../auth/jwt.js";
 import { generateOpaqueToken, hashRefreshToken } from "../auth/tokens.js";
-import {
-  getTestMigrationUrl,
-  getTestRuntimeUrl,
-  setupTestDatabase,
-} from "../db/test-setup.js";
+import { getTestMigrationUrl, getTestRuntimeUrl, setupTestDatabase } from "../db/test-setup.js";
 import { encryptOAuthToken } from "../integrations/google/crypto.js";
 import { createMemoryValkeyClient } from "../realtime/memory-valkey.js";
 import { withTenantContext } from "../security/rls-context.js";
@@ -62,14 +58,15 @@ describe("Google Calendar On-Demand Sync & RLS Isolation", () => {
       [userId, hashRefreshToken(generateOpaqueToken(), config.JWT_REFRESH_SECRET)],
     );
     const sessionId = sessionRes.rows[0]!.id;
-    const token = await signAccessToken(
-      { userId, sessionId },
-      config.JWT_ACCESS_SECRET,
-    );
+    const token = await signAccessToken({ userId, sessionId }, config.JWT_ACCESS_SECRET);
     return { userId, sessionId, token };
   }
 
-  async function seedConnection(userId: string, googleEmail: string, lastSyncedAt: Date | null = null) {
+  async function seedConnection(
+    userId: string,
+    googleEmail: string,
+    lastSyncedAt: Date | null = null,
+  ) {
     const encryptedRefresh = encryptOAuthToken("refresh-token-123");
     const encryptedAccess = encryptOAuthToken("access-token-123");
     const res = await withTenantContext(runtimePool, { userId }, async (_tx, client) => {
@@ -144,7 +141,12 @@ describe("Google Calendar On-Demand Sync & RLS Isolation", () => {
       const body1 = res1.json<{
         connected: boolean;
         rateLimited: boolean;
-        events: Array<{ googleEventId: string; summary: string; isAllDay: boolean; meetingLink: string | null }>;
+        events: Array<{
+          googleEventId: string;
+          summary: string;
+          isAllDay: boolean;
+          meetingLink: string | null;
+        }>;
       }>();
       expect(body1.connected).toBe(true);
       expect(body1.rateLimited).toBe(false);
@@ -278,7 +280,8 @@ describe("Google Calendar On-Demand Sync & RLS Isolation", () => {
         headers: { authorization: `Bearer ${userA.token}` },
       });
       expect(resA.statusCode).toBe(200);
-      const eventsA = resA.json<{ events: Array<{ googleEventId: string; summary: string }> }>().events;
+      const eventsA = resA.json<{ events: Array<{ googleEventId: string; summary: string }> }>()
+        .events;
       expect(eventsA.map((e) => e.googleEventId)).toEqual(["a-evt"]);
       expect(eventsA.some((e) => e.summary.includes("Bob"))).toBe(false);
     } finally {

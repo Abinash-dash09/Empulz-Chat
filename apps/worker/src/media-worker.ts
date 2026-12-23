@@ -76,10 +76,7 @@ export function createMediaProcessingWorker(
   );
 
   worker.on("failed", (job, err) => {
-    options.logger?.error?.(
-      { jobId: job?.id, err },
-      "Media processing BullMQ job failed",
-    );
+    options.logger?.error?.({ jobId: job?.id, err }, "Media processing BullMQ job failed");
   });
 
   return worker;
