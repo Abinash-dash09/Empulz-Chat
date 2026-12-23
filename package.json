@@ -24,6 +24,7 @@
     "infra:logs": "docker compose logs -f",
     "infra:ps": "docker compose ps",
     "dev": "pnpm --parallel --filter @empulz/api --filter @empulz/web dev",
+    "dev:local": "node scripts/dev-local.mjs",
     "dev:api": "pnpm --filter @empulz/api dev",
     "dev:web": "pnpm --filter @empulz/web dev",
     "db:generate": "pnpm --filter @empulz/api db:generate",

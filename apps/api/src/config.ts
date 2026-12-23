@@ -22,6 +22,7 @@ function findEnvFile(): string | null {
 }
 
 export function loadEnvIfPresent() {
+  if (process.env.EMPULZ_SKIP_DOTENV === "1") return;
   const envPath = findEnvFile();
   if (!envPath) return;
 

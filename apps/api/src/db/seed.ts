@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "./schema/index.js";
 
 export function loadEnvIfPresent() {
+  if (process.env.EMPULZ_SKIP_DOTENV === "1") return;
   if (process.env.DATABASE_MIGRATION_URL && process.env.DATABASE_URL) return;
   let curr = process.cwd();
   while (curr !== "/") {
