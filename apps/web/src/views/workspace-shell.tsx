@@ -1,16 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  AtSign,
-  Hash,
-  Inbox,
-  Loader2,
-  Menu,
-  RefreshCw,
-  Search,
-  WifiOff,
-} from "lucide-react";
+import { AtSign, Hash, Inbox, Loader2, Menu, RefreshCw, Search, WifiOff } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { WorkspaceRail } from "../components/workspace/workspace-rail";
 import { ChannelSidebar } from "../components/workspace/channel-sidebar";

@@ -16,6 +16,7 @@ For tonight's emergency stopgap, `render.yaml` sets `STORAGE_DRIVER=local`. **No
 When ready for persistent uploads, switch to `STORAGE_DRIVER=s3` with a **Cloudflare R2** bucket (`S3_REGION=auto`):
 
 Set these on `empulz-api` in Render:
+
 - `STORAGE_DRIVER=s3`
 - `S3_BUCKET=<your-r2-bucket>`
 - `S3_ACCESS_KEY_ID=<your-r2-access-key-id>`

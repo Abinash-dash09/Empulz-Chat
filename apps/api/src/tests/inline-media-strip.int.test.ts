@@ -8,11 +8,7 @@ import { buildApp } from "../app.js";
 import { getConfig } from "../config.js";
 import { signAccessToken } from "../auth/jwt.js";
 import { generateOpaqueToken, hashRefreshToken } from "../auth/tokens.js";
-import {
-  getTestMigrationUrl,
-  getTestRuntimeUrl,
-  setupTestDatabase,
-} from "../db/test-setup.js";
+import { getTestMigrationUrl, getTestRuntimeUrl, setupTestDatabase } from "../db/test-setup.js";
 import { createMemoryValkeyClient } from "../realtime/memory-valkey.js";
 import { EICAR_TEST_SIGNATURE } from "../storage/media-processor.js";
 
@@ -129,7 +125,9 @@ describe("Inline Media Processing (No Worker) - EXIF/GPS Strip & EICAR", () => {
       });
       expect(completeRes.statusCode).toBe(200);
       const { attachment } = completeRes.json<{
-        data: { attachment: { url: string; thumbnailUrl: string | null; quarantineStatus: string } };
+        data: {
+          attachment: { url: string; thumbnailUrl: string | null; quarantineStatus: string };
+        };
       }>().data;
       expect(attachment.quarantineStatus).toBe("clean");
       expect(attachment.thumbnailUrl).toBeTruthy();
@@ -161,7 +159,9 @@ describe("Inline Media Processing (No Worker) - EXIF/GPS Strip & EICAR", () => {
         headers: { origin: config.WEB_ORIGIN, authorization: `Bearer ${token}` },
         payload: { fileName: "bad.jpg", fileSize: corruptBytes.byteLength, mimeType: "image/jpeg" },
       });
-      const d1 = p1.json<{ data: { attachmentId: string; uploadUrl: string; storageKey: string } }>().data;
+      const d1 = p1.json<{
+        data: { attachmentId: string; uploadUrl: string; storageKey: string };
+      }>().data;
       await app.inject({
         method: "PUT",
         url: d1.uploadUrl,
@@ -189,7 +189,9 @@ describe("Inline Media Processing (No Worker) - EXIF/GPS Strip & EICAR", () => {
         headers: { origin: config.WEB_ORIGIN, authorization: `Bearer ${token}` },
         payload: { fileName: "eicar.txt", fileSize: eicarBytes.byteLength, mimeType: "text/plain" },
       });
-      const d2 = p2.json<{ data: { attachmentId: string; uploadUrl: string; storageKey: string } }>().data;
+      const d2 = p2.json<{
+        data: { attachmentId: string; uploadUrl: string; storageKey: string };
+      }>().data;
       await app.inject({
         method: "PUT",
         url: d2.uploadUrl,
