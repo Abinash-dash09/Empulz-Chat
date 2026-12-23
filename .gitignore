@@ -13,8 +13,7 @@ coverage/
 
 # editor
 .idea/
-.vscode/*
-!.vscode/extensions.json
+.vscode/
 
 # local data
 .data/
