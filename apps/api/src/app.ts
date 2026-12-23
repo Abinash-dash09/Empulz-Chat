@@ -392,6 +392,7 @@ export async function buildApp(
       }
     },
     credentials: true,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
     exposedHeaders: ["set-cookie", "authorization", "x-request-id"],
   });
 

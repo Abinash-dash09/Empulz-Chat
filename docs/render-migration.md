@@ -25,7 +25,7 @@ Set these on `empulz-api` in Render:
 
 ## 3. After Cutover Checklist
 
-1. **Vercel (`apps/web`)**: Update `VITE_API_URL` (`https://<your-render-api>.onrender.com/api/v1`) and `VITE_WS_URL` (`wss://<your-render-api>.onrender.com/api/ws`), then redeploy.
+1. **Vercel (`apps/web`)**: Update `VITE_API_URL` (`https://<your-render-api>.onrender.com/api/v1`) and `VITE_WS_URL` (`wss://<your-render-api>.onrender.com/ws`), then redeploy.
 2. **`WEB_ORIGIN`**: Set `WEB_ORIGIN` (and `COOKIE_CROSS_DOMAIN=true` if cross-domain) on Render to match your Vercel origin.
 3. **OAuth Redirect URIs**: Update `GOOGLE_REDIRECT_URI` and `GITHUB_REDIRECT_URI` on Render and in the Google Cloud Console / GitHub OAuth App settings to point to `https://<your-render-api>.onrender.com/api/v1/integrations/.../callback`.
 4. **Webhooks**: Update any external incoming webhook URLs to point to the new Render API domain.
