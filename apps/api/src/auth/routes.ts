@@ -614,104 +614,124 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
   );
 
   // POST /api/v1/auth/refresh
-  fastify.post(
-    "/auth/refresh",
-    {
-      ...openApiDoc({
-        tags: ["Auth"],
-        summary: "Rotate refresh cookie and mint new access token",
-        response: { 200: authSessionResponseSchema },
-      }),
-      preHandler: [refreshRateLimiter],
-    },
-    async (request, reply) => {
-      const rawToken = request.cookies.refresh_token;
-      if (!rawToken) {
-        return reply.status(401).send({
-          error: {
-            code: "UNAUTHORIZED",
-            message: "Missing refresh token cookie",
-            requestId: request.id,
-          },
-        });
-      }
+  // Encapsulated so only /auth/refresh tolerates an empty/whitespace JSON body
+  // (e.g. older browser tabs sending Content-Type: application/json with no body).
+  await fastify.register(async (refreshScope) => {
+    refreshScope.addContentTypeParser(
+      "application/json",
+      { parseAs: "string" },
+      (_req, body, done) => {
+        const raw = typeof body === "string" ? body : body.toString("utf8");
+        if (raw.trim() === "") {
+          done(null, undefined);
+          return;
+        }
+        try {
+          done(null, JSON.parse(raw));
+        } catch (err) {
+          done(err as Error, undefined);
+        }
+      },
+    );
 
-      const tokenHash = hashRefreshToken(rawToken, config.JWT_REFRESH_SECRET);
+    refreshScope.post(
+      "/auth/refresh",
+      {
+        ...openApiDoc({
+          tags: ["Auth"],
+          summary: "Rotate refresh cookie and mint new access token",
+          response: { 200: authSessionResponseSchema },
+        }),
+        preHandler: [refreshRateLimiter],
+      },
+      async (request, reply) => {
+        const rawToken = request.cookies.refresh_token;
+        if (!rawToken) {
+          return reply.status(401).send({
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Missing refresh token cookie",
+              requestId: request.id,
+            },
+          });
+        }
 
-      // Find session matching either current or previous hash
-      const sessionRes = await db.query(
-        `SELECT id, user_id, refresh_token_hash, prev_refresh_token_hash, revoked_at, expires_at
+        const tokenHash = hashRefreshToken(rawToken, config.JWT_REFRESH_SECRET);
+
+        // Find session matching either current or previous hash
+        const sessionRes = await db.query(
+          `SELECT id, user_id, refresh_token_hash, prev_refresh_token_hash, revoked_at, expires_at
          FROM sessions
          WHERE refresh_token_hash = $1 OR prev_refresh_token_hash = $1`,
-        [tokenHash],
-      );
-
-      const session = sessionRes.rows?.[0] as
-        | {
-            id: string;
-            user_id: string;
-            refresh_token_hash: string;
-            prev_refresh_token_hash: string | null;
-            revoked_at: Date | null;
-            expires_at: Date;
-          }
-        | undefined;
-
-      if (!session) {
-        return reply.status(401).send({
-          error: {
-            code: "UNAUTHORIZED",
-            message: "Invalid refresh token",
-            requestId: request.id,
-          },
-        });
-      }
-
-      if (session.revoked_at || session.expires_at <= new Date()) {
-        return reply.status(401).send({
-          error: {
-            code: "UNAUTHORIZED",
-            message: "Session is revoked or expired",
-            requestId: request.id,
-          },
-        });
-      }
-
-      // REUSE DETECTION: If presented token matches prev_refresh_token_hash, revoke session immediately
-      if (session.prev_refresh_token_hash === tokenHash) {
-        await db.query("UPDATE sessions SET revoked_at = now() WHERE id = $1", [session.id]);
-        clearRefreshCookie(reply);
-
-        await recordAccountAuditLog(db, {
-          action: "auth.refresh_reuse_detected",
-          actorId: session.user_id,
-          metadata: { sessionId: session.id },
-          ipAddress: request.ip,
-          userAgent: request.headers["user-agent"],
-        });
-
-        await publishControlEvent(
-          valkey,
-          CTRL_SESSION_CHANNEL,
-          { type: "session.revoked", sessionId: session.id, userId: session.user_id },
-          request.log,
+          [tokenHash],
         );
 
-        return reply.status(401).send({
-          error: {
-            code: "UNAUTHORIZED",
-            message: "Refresh token reuse detected; session revoked",
-            requestId: request.id,
-          },
-        });
-      }
+        const session = sessionRes.rows?.[0] as
+          | {
+              id: string;
+              user_id: string;
+              refresh_token_hash: string;
+              prev_refresh_token_hash: string | null;
+              revoked_at: Date | null;
+              expires_at: Date;
+            }
+          | undefined;
 
-      // Token rotation: generate new opaque refresh token
-      const newRawToken = generateOpaqueToken();
-      const newHash = hashRefreshToken(newRawToken, config.JWT_REFRESH_SECRET);
+        if (!session) {
+          return reply.status(401).send({
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Invalid refresh token",
+              requestId: request.id,
+            },
+          });
+        }
 
-      const updateRes = await db.query(
-        `UPDATE sessions
+        if (session.revoked_at || session.expires_at <= new Date()) {
+          return reply.status(401).send({
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Session is revoked or expired",
+              requestId: request.id,
+            },
+          });
+        }
+
+        // REUSE DETECTION: If presented token matches prev_refresh_token_hash, revoke session immediately
+        if (session.prev_refresh_token_hash === tokenHash) {
+          await db.query("UPDATE sessions SET revoked_at = now() WHERE id = $1", [session.id]);
+          clearRefreshCookie(reply);
+
+          await recordAccountAuditLog(db, {
+            action: "auth.refresh_reuse_detected",
+            actorId: session.user_id,
+            metadata: { sessionId: session.id },
+            ipAddress: request.ip,
+            userAgent: request.headers["user-agent"],
+          });
+
+          await publishControlEvent(
+            valkey,
+            CTRL_SESSION_CHANNEL,
+            { type: "session.revoked", sessionId: session.id, userId: session.user_id },
+            request.log,
+          );
+
+          return reply.status(401).send({
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Refresh token reuse detected; session revoked",
+              requestId: request.id,
+            },
+          });
+        }
+
+        // Token rotation: generate new opaque refresh token
+        const newRawToken = generateOpaqueToken();
+        const newHash = hashRefreshToken(newRawToken, config.JWT_REFRESH_SECRET);
+
+        const updateRes = await db.query(
+          `UPDATE sessions
          SET prev_refresh_token_hash = refresh_token_hash,
              refresh_token_hash = $1,
              last_seen_at = now(),
@@ -719,36 +739,37 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
              user_agent = $3
          WHERE id = $4 AND refresh_token_hash = $5
          RETURNING id`,
-        [
-          newHash,
-          request.ip,
-          request.headers["user-agent"] ?? null,
-          session.id,
-          session.refresh_token_hash,
-        ],
-      );
-      if ((updateRes.rowCount ?? 0) === 0) {
-        return reply.status(401).send({
-          error: {
-            code: "UNAUTHORIZED",
-            message: "Refresh token was already rotated",
-            requestId: request.id,
-          },
+          [
+            newHash,
+            request.ip,
+            request.headers["user-agent"] ?? null,
+            session.id,
+            session.refresh_token_hash,
+          ],
+        );
+        if ((updateRes.rowCount ?? 0) === 0) {
+          return reply.status(401).send({
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Refresh token was already rotated",
+              requestId: request.id,
+            },
+          });
+        }
+
+        const newAccessToken = await signAccessToken(
+          { userId: session.user_id, sessionId: session.id },
+          config.JWT_ACCESS_SECRET,
+        );
+
+        setRefreshCookie(reply, newRawToken);
+
+        return reply.status(200).send({
+          accessToken: newAccessToken,
         });
-      }
-
-      const newAccessToken = await signAccessToken(
-        { userId: session.user_id, sessionId: session.id },
-        config.JWT_ACCESS_SECRET,
-      );
-
-      setRefreshCookie(reply, newRawToken);
-
-      return reply.status(200).send({
-        accessToken: newAccessToken,
-      });
-    },
-  );
+      },
+    );
+  });
 
   // POST /api/v1/auth/logout
   fastify.post(

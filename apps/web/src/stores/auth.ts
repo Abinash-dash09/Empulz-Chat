@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { API_BASE_URL } from "../lib/env";
+import { attemptTokenRefresh } from "../lib/auth-refresh";
 
 export interface AuthUser {
   id: string;
@@ -57,27 +58,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   bootstrap: async () => {
     try {
-      const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(BOOTSTRAP_TIMEOUT_MS),
-      });
-
-      if (refreshRes.status === 401 || refreshRes.status === 403) {
+      const refreshResult = await attemptTokenRefresh();
+      if (refreshResult.unauthorized) {
         get().clearAuth();
         return;
       }
 
-      if (!refreshRes.ok) {
-        // 5xx or transient gateway error (e.g. Render cold start) must not log the user out
-        return;
-      }
-
-      const refreshData = await refreshRes.json();
-      const token = refreshData.accessToken;
-      if (!token || typeof token !== "string") {
-        get().clearAuth();
+      const token = refreshResult.token;
+      if (!token) {
+        // 400/5xx/network/timeout must not silently log the user out
         return;
       }
 
@@ -116,10 +105,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await fetch(`${API_BASE_URL}/auth/logout`, {
         method: "POST",
         credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
     } catch {
       // Always clear in-memory credentials even if network fails

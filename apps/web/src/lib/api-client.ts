@@ -1,4 +1,5 @@
 import { useAuthStore } from "../stores/auth";
+import { attemptTokenRefresh } from "./auth-refresh";
 import { API_BASE_URL, HEALTH_BASE_URL } from "./env";
 
 const API_BASE = API_BASE_URL;
@@ -58,53 +59,6 @@ export async function fetchReady(): Promise<ReadyResponse> {
     throw new Error(message);
   }
   return res.json();
-}
-
-interface RefreshAttemptResult {
-  token: string | null;
-  unauthorized: boolean;
-}
-
-// Single-flight refresh promise tracking concurrent 401s
-let singleFlightRefreshPromise: Promise<RefreshAttemptResult> | null = null;
-
-async function attemptTokenRefresh(): Promise<RefreshAttemptResult> {
-  if (singleFlightRefreshPromise) {
-    return singleFlightRefreshPromise;
-  }
-
-  singleFlightRefreshPromise = (async (): Promise<RefreshAttemptResult> => {
-    try {
-      const res = await fetch(`${API_BASE}/auth/refresh`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(75_000),
-      });
-
-      if (res.status === 401 || res.status === 403) {
-        return { token: null, unauthorized: true };
-      }
-
-      if (!res.ok) {
-        return { token: null, unauthorized: false };
-      }
-
-      const data = await res.json();
-      const newToken = data.accessToken;
-      if (typeof newToken === "string" && newToken.length > 0) {
-        useAuthStore.getState().setAccessToken(newToken);
-        return { token: newToken, unauthorized: false };
-      }
-      return { token: null, unauthorized: true };
-    } catch {
-      return { token: null, unauthorized: false };
-    } finally {
-      singleFlightRefreshPromise = null;
-    }
-  })();
-
-  return singleFlightRefreshPromise;
 }
 
 export async function requestTokenRefresh(): Promise<string | null> {
