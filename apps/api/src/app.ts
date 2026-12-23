@@ -396,6 +396,12 @@ export async function buildApp(
     exposedHeaders: ["set-cookie", "authorization", "x-request-id"],
   });
 
+  if (!deps.config.ORIGIN_SECRET && deps.config.NODE_ENV === "production") {
+    app.log.warn(
+      "ORIGIN_SECRET is not set; proxy x-forwarded-for headers are not authenticated",
+    );
+  }
+
   // Prevent Vercel CDN / shared proxies from caching authenticated API responses
   app.addHook("onSend", async (request, reply, payload) => {
     if (request.url.startsWith("/api/v1/") && !reply.hasHeader("cache-control")) {

@@ -52,7 +52,7 @@ export const loginDemoRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = as
     prefix: "login_demo",
     limit: 20,
     windowSeconds: 60, // 20 per min per IP
-    keyExtractor: (req) => `ip:${extractClientIp(req, trustProxy)}`,
+    keyExtractor: (req) => `ip:${extractClientIp(req, trustProxy, config.ORIGIN_SECRET)}`,
   });
 
   function setRefreshCookie(
