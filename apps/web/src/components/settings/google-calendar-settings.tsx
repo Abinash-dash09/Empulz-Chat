@@ -42,6 +42,7 @@ export function GoogleCalendarSettings() {
 
   const [isConnecting, setIsConnecting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [reconnectRequired, setReconnectRequired] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [isSavingPrefs, setIsSavingPrefs] = useState(false);
 
@@ -91,10 +92,15 @@ export function GoogleCalendarSettings() {
     setIsSyncing(true);
     try {
       const res = await triggerCalendarSync();
+      setReconnectRequired(false);
       await queryClient.invalidateQueries({ queryKey: CALENDAR_STATUS_QUERY_KEY });
       const count = typeof res.syncedEventsCount === "number" ? res.syncedEventsCount : 0;
       showToast(`Synced ${count} calendar events.`);
     } catch (err) {
+      const code = (err as { code?: string } | null)?.code;
+      if (code === "GOOGLE_RECONNECT_REQUIRED") {
+        setReconnectRequired(true);
+      }
       showToast(err instanceof Error ? err.message : "Failed to sync calendar", "error");
     } finally {
       setIsSyncing(false);
@@ -192,6 +198,16 @@ export function GoogleCalendarSettings() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                {reconnectRequired && (
+                  <button
+                    type="button"
+                    disabled={isConnecting}
+                    onClick={() => void handleConnect()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:opacity-95 cursor-pointer disabled:opacity-50"
+                  >
+                    <span>Reconnect</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={isSyncing}

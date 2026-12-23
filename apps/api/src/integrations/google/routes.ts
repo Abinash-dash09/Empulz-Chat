@@ -573,9 +573,9 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
         });
       } catch (err) {
         const isExpired = err instanceof GoogleAuthExpiredError;
-        return reply.status(isExpired ? 401 : 502).send({
+        return reply.status(isExpired ? 409 : 502).send({
           error: {
-            code: isExpired ? "GOOGLE_AUTH_EXPIRED" : "GOOGLE_SYNC_FAILED",
+            code: isExpired ? "GOOGLE_RECONNECT_REQUIRED" : "GOOGLE_SYNC_FAILED",
             message: isExpired
               ? "Google Calendar access expired. Please reconnect."
               : "Could not sync from Google Calendar.",
