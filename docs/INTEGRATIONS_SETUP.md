@@ -1,7 +1,7 @@
 # 🔌 Empulz Chat Integrations & Environment Setup Guide
 
 > **Audience:** Developer (Local & Production Setup)  
-> **Scope:** Complete environment variables, OAuth callback URLs, Web Push VAPID keys, Storage drivers, Email/SMTP, and verification procedures matching `packages/shared/src/env/schema.ts`.
+> **Scope:** Complete environment variables, OAuth callback URLs, Web Push VAPID keys, Storage drivers, Email/SMTP, and verification procedures matching `shared/src/env/schema.ts`.
 
 ---
 
@@ -23,14 +23,14 @@
 
 Empulz Chat runs as a TypeScript monorepo with the following local service topology:
 
-| Service                | Port(s)         | Role                                                                                                                               | Config / Source                          |
-| ---------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| **Fastify API**        | `4000`          | REST `/api/v1/*`, `/health`, `/ready`, and WebSocket `/ws`                                                                         | `PORT=4000` (`apps/api/src/config.ts`)   |
-| **Vite Web UI**        | `5173`          | React SPA; proxies `/api` and `/api/ws` to `http://localhost:4000`                                                                 | `apps/web/vite.config.ts`                |
-| **PostgreSQL 18**      | `5433`          | Primary relational DB with RLS (`empulz_app` + migration role)                                                                     | `DATABASE_URL`, `DATABASE_MIGRATION_URL` |
-| **Valkey 8.1**         | `6380`          | Redis-compatible pub/sub, rate limiting, presence, BullMQ queues                                                                   | `VALKEY_URL`                             |
-| **Mailpit (Dev SMTP)** | `1025` / `8025` | Local SMTP capture (`1025`) & web inbox UI (`http://localhost:8025`)                                                               | `MAILPIT_HOST`, `MAILPIT_SMTP_PORT`      |
-| **Background Worker**  | —               | BullMQ consumers (`email_delivery`, `push_notifications`, `github-unfurl`, `gdrive-unfurl`, `google-calendar-sync`, `data_export`) | `apps/worker/src/index.ts`               |
+| Service                | Port(s)         | Role                                                                                                                               | Config / Source                           |
+| ---------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| **Fastify API**        | `4000`          | REST `/api/v1/*`, `/health`, `/ready`, and WebSocket `/ws`                                                                         | `PORT=4000` (`backend/api/src/config.ts`) |
+| **Vite Web UI**        | `5173`          | React SPA; proxies `/api` and `/api/ws` to `http://localhost:4000`                                                                 | `frontend/vite.config.ts`                 |
+| **PostgreSQL 18**      | `5433`          | Primary relational DB with RLS (`empulz_app` + migration role)                                                                     | `DATABASE_URL`, `DATABASE_MIGRATION_URL`  |
+| **Valkey 8.1**         | `6380`          | Redis-compatible pub/sub, rate limiting, presence, BullMQ queues                                                                   | `VALKEY_URL`                              |
+| **Mailpit (Dev SMTP)** | `1025` / `8025` | Local SMTP capture (`1025`) & web inbox UI (`http://localhost:8025`)                                                               | `MAILPIT_HOST`, `MAILPIT_SMTP_PORT`       |
+| **Background Worker**  | —               | BullMQ consumers (`email_delivery`, `push_notifications`, `github-unfurl`, `gdrive-unfurl`, `google-calendar-sync`, `data_export`) | `backend/worker/src/index.ts`             |
 
 ---
 
@@ -81,7 +81,7 @@ npx web-push generate-vapid-keys
 
 ### 3.2 Configure `.env`
 
-Add to root `.env` (and `apps/api/.env` if used):
+Add to root `.env` (and `backend/api/.env` if used):
 
 ```env
 VAPID_PUBLIC_KEY="<generated_public_key>"
@@ -89,7 +89,7 @@ VAPID_PRIVATE_KEY="<generated_private_key>"
 VAPID_SUBJECT="mailto:admin@empulz.local"
 ```
 
-Add the public key to `apps/web/.env`:
+Add the public key to `frontend/.env`:
 
 ```env
 VITE_VAPID_PUBLIC_KEY="<generated_public_key>"
@@ -327,7 +327,7 @@ STORAGE_DRIVER="local"
 
 ## 8. Environment Variables Reference (`.env`)
 
-Add the following variables to your local `.env` file at the repository root (and `apps/web/.env` for Vite `VITE_*` variables). Never commit `.env` files to git.
+Add the following variables to your local `.env` file at the repository root (and `frontend/.env` for Vite `VITE_*` variables). Never commit `.env` files to git.
 
 ```env
 # ===============================================================
@@ -377,7 +377,7 @@ GOOGLE_REDIRECT_URI="http://localhost:4000/api/v1/integrations/google/callback"
 GOOGLE_DRIVE_API_KEY="<optional_google_drive_api_key>"
 ```
 
-And in `apps/web/.env`:
+And in `frontend/.env`:
 
 ```env
 VITE_VAPID_PUBLIC_KEY="<generated_public_key>"

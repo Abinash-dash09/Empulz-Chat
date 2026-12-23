@@ -203,7 +203,7 @@ importers:
         specifier: ^5.1.1
         version: 5.1.1(@types/node@24.19.2)(jsdom@29.1.1)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
-  apps/api:
+  backend/api:
     dependencies:
       '@aws-sdk/client-s3':
         specifier: ^3.1179.0
@@ -213,7 +213,7 @@ importers:
         version: 3.1179.0
       '@empulz/shared':
         specifier: workspace:*
-        version: link:../../packages/shared
+        version: link:../../shared
       '@fastify/cookie':
         specifier: ^11.1.5
         version: 11.1.5
@@ -294,11 +294,57 @@ importers:
         specifier: 8.23.0
         version: 8.23.0
 
-  apps/web:
+  backend/worker:
+    dependencies:
+      '@empulz/api':
+        specifier: workspace:*
+        version: link:../api
+      '@empulz/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      archiver:
+        specifier: ^8.0.0
+        version: 8.0.0(bare-buffer@3.7.4)
+      bullmq:
+        specifier: 6.7.10
+        version: 6.7.10(ioredis@6.1.0)(pg@8.23.1)
+      ioredis:
+        specifier: ^6.1.0
+        version: 6.1.0
+      nodemailer:
+        specifier: ^10.6.1
+        version: 10.6.1
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      sharp:
+        specifier: ^0.35.6
+        version: 0.35.6(@types/node@24.19.2)
+      web-push:
+        specifier: ^4.0.0
+        version: 4.0.0
+    devDependencies:
+      '@types/archiver':
+        specifier: ^8.0.0
+        version: 8.0.0
+      '@types/nodemailer':
+        specifier: ^8.0.2
+        version: 8.0.2
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      '@types/web-push':
+        specifier: ^3.6.4
+        version: 3.6.4
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
+  frontend:
     dependencies:
       '@empulz/shared':
         specifier: workspace:*
-        version: link:../../packages/shared
+        version: link:../shared
       '@fontsource-variable/inter':
         specifier: ^5.3.1
         version: 5.3.1
@@ -391,53 +437,7 @@ importers:
         specifier: ^5.1.1
         version: 5.1.1(@types/node@24.19.2)(jsdom@29.1.1)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
-  apps/worker:
-    dependencies:
-      '@empulz/api':
-        specifier: workspace:*
-        version: link:../api
-      '@empulz/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
-      archiver:
-        specifier: ^8.0.0
-        version: 8.0.0(bare-buffer@3.7.4)
-      bullmq:
-        specifier: 6.7.10
-        version: 6.7.10(ioredis@6.1.0)(pg@8.23.1)
-      ioredis:
-        specifier: ^6.1.0
-        version: 6.1.0
-      nodemailer:
-        specifier: ^10.6.1
-        version: 10.6.1
-      pg:
-        specifier: ^8.23.1
-        version: 8.23.1
-      sharp:
-        specifier: ^0.35.6
-        version: 0.35.6(@types/node@24.19.2)
-      web-push:
-        specifier: ^4.0.0
-        version: 4.0.0
-    devDependencies:
-      '@types/archiver':
-        specifier: ^8.0.0
-        version: 8.0.0
-      '@types/nodemailer':
-        specifier: ^8.0.2
-        version: 8.0.2
-      '@types/pg':
-        specifier: ^8.23.1
-        version: 8.23.1
-      '@types/web-push':
-        specifier: ^3.6.4
-        version: 3.6.4
-      tsx:
-        specifier: ^4.23.15
-        version: 4.23.15
-
-  packages/shared:
+  shared:
     dependencies:
       zod:
         specifier: ^4.6.7

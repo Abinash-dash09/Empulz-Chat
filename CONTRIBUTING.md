@@ -1,6 +1,6 @@
 # Contributing to Empulz Chat
 
-1. **Create a branch** from the target base branch.
+1. **Create a branch** from `master`.
 2. **Follow repo conventions:**
    - Keep `NODE_ENV` / secrets out of Git (never commit `.env` or `.env.local`).
    - Do not use `dangerouslySetInnerHTML` (enforced by ESLint).

@@ -60,7 +60,7 @@ _(Optional 3rd non-member test user: `charlie@acme.test` / `Password123!`, Membe
 
 1. In `#engineering`, point out the pre-seeded TypeScript code block (`NonAllowlistedHostError`) and date dividers (`Yesterday` / `Today`).
 2. Have Alice send a message with **bold**, _italic_, inline code, and a fenced code block:
-   - Everything renders cleanly from a validated AST (`apps/web/src/lib/markdown-lite.ts`) with zero `dangerouslySetInnerHTML`.
+   - Everything renders cleanly from a validated AST (`frontend/src/lib/markdown-lite.ts`) with zero `dangerouslySetInnerHTML`.
 
 ### Step 4 — Unread Bold State, Mention Pills & Cross-Tab Read Sync (45s)
 

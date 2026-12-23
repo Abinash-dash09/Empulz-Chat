@@ -354,7 +354,7 @@ describe("DC-3c Web Messaging UI Tests", () => {
     expect(await screen.findByText("Recovered")).toBeInTheDocument();
   });
 
-  it("contains zero occurrences of unsafe raw HTML injection across apps/web/src", () => {
+  it("contains zero occurrences of unsafe raw HTML injection across frontend/src", () => {
     const thisFile = path.resolve(fileURLToPath(import.meta.url));
     const srcRoot = path.resolve(path.dirname(thisFile), "..");
     const files: string[] = [];

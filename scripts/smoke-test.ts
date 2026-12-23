@@ -4,11 +4,11 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type pgType from "pg";
 import type { Redis as RedisType } from "ioredis";
-import { buildApp } from "../apps/api/src/app.js";
-import { getConfig } from "../apps/api/src/config.js";
-import { loadEnvIfPresent } from "../apps/api/src/db/seed.js";
+import { buildApp } from "../backend/api/src/app.js";
+import { getConfig } from "../backend/api/src/config.js";
+import { loadEnvIfPresent } from "../backend/api/src/db/seed.js";
 
-const requireFromApi = createRequire(new URL("../apps/api/package.json", import.meta.url));
+const requireFromApi = createRequire(new URL("../backend/api/package.json", import.meta.url));
 const pg = requireFromApi("pg") as typeof pgType;
 const { Redis } = requireFromApi("ioredis") as { Redis: typeof RedisType };
 

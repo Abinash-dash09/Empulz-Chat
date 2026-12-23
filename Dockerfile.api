@@ -9,13 +9,13 @@ FROM base AS builder
 WORKDIR /app
 
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json ./
-COPY packages/shared/package.json packages/shared/package.json
-COPY apps/api/package.json apps/api/package.json
+COPY shared/package.json shared/package.json
+COPY backend/api/package.json backend/api/package.json
 
 RUN pnpm install --frozen-lockfile --filter . --filter @empulz/api...
 
-COPY packages/shared packages/shared
-COPY apps/api apps/api
+COPY shared shared
+COPY backend/api backend/api
 
 RUN pnpm --filter @empulz/api exec tsc -p tsconfig.build.json --noEmit && pnpm --filter @empulz/api build
 RUN pnpm --filter @empulz/api --prod --legacy deploy /prod/api
@@ -29,7 +29,7 @@ ENV PORT=3000
 RUN npm install -g tsx@4 && npm cache clean --force
 
 COPY --from=builder --chown=node:node /prod/api /prod/api
-COPY --from=builder --chown=node:node /app/apps/api/drizzle /prod/api/drizzle
+COPY --from=builder --chown=node:node /app/backend/api/drizzle /prod/api/drizzle
 
 USER node
 EXPOSE 3000 8080

@@ -298,7 +298,7 @@ describe("serverEnvSchema", () => {
 });
 
 describe(".env.example", () => {
-  const raw = readFileSync(new URL("../../../../.env.example", import.meta.url), "utf8");
+  const raw = readFileSync(new URL("../../../.env.example", import.meta.url), "utf8");
   const dotenv = parseDotenv(raw);
 
   it("contains empty/placeholder secret keys and no high-entropy base64 secrets", () => {

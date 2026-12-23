@@ -9,15 +9,15 @@ FROM base AS builder
 WORKDIR /app
 
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json ./
-COPY packages/shared/package.json packages/shared/package.json
-COPY apps/api/package.json apps/api/package.json
-COPY apps/worker/package.json apps/worker/package.json
+COPY shared/package.json shared/package.json
+COPY backend/api/package.json backend/api/package.json
+COPY backend/worker/package.json backend/worker/package.json
 
 RUN pnpm install --frozen-lockfile --filter . --filter @empulz/worker...
 
-COPY packages/shared packages/shared
-COPY apps/api apps/api
-COPY apps/worker apps/worker
+COPY shared shared
+COPY backend/api backend/api
+COPY backend/worker backend/worker
 
 RUN pnpm --filter @empulz/worker typecheck && pnpm --filter @empulz/worker build
 RUN pnpm --filter @empulz/worker --prod --legacy deploy /prod/worker
