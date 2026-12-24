@@ -450,12 +450,6 @@ export function ChannelArea({
       ),
     [heldItems, workspaceId, channel.id],
   );
-  const draftRestoreSeqRef = useRef(0);
-  const [restoredDraft, setRestoredDraft] = useState<{
-    id: number;
-    body: string;
-    attachments?: CachedMessage["attachments"];
-  } | null>(null);
 
   useEffect(() => {
     const flushNow = () => {
@@ -1364,7 +1358,6 @@ export function ChannelArea({
                   sendRealtimeTyping(workspaceId, channel.id);
                 }}
                 onJoinChannel={handleJoinChannel}
-                restoredDraft={restoredDraft}
                 onSendMessage={handleSendMessage}
                 onCreatePoll={async (input) => {
                   const res = await createPoll(workspaceId, channel.id, input);

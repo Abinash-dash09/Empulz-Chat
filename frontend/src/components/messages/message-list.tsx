@@ -22,7 +22,6 @@ import {
   RotateCcw,
   SmilePlus,
   Trash2,
-  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";

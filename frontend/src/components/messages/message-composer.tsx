@@ -1264,6 +1264,36 @@ export function MessageComposer({
     };
   });
 
+  useEffect(() => {
+    if (!plusMenuOpen && !textStyleMenuOpen) return;
+    const handleMouseDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (
+        plusMenuOpen &&
+        !plusMenuRef.current?.contains(target) &&
+        !plusButtonRef.current?.contains(target)
+      ) {
+        setPlusMenuOpen(false);
+      }
+      if (textStyleMenuOpen && !styleMenuRef.current?.contains(target)) {
+        setTextStyleMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPlusMenuOpen(false);
+        setTextStyleMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleMouseDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleMouseDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [plusMenuOpen, textStyleMenuOpen]);
+
   if (!isMember) {
     return (
       <div className="px-4 pb-3 pt-1 shrink-0">
@@ -1528,36 +1558,6 @@ export function MessageComposer({
     setSelectedIndex(0);
     setEmojiPickerOpen(false);
   };
-
-  useEffect(() => {
-    if (!plusMenuOpen && !textStyleMenuOpen) return;
-    const handleMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (
-        plusMenuOpen &&
-        !plusMenuRef.current?.contains(target) &&
-        !plusButtonRef.current?.contains(target)
-      ) {
-        setPlusMenuOpen(false);
-      }
-      if (textStyleMenuOpen && !styleMenuRef.current?.contains(target)) {
-        setTextStyleMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setPlusMenuOpen(false);
-        setTextStyleMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleMouseDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleMouseDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [plusMenuOpen, textStyleMenuOpen]);
 
   const applyHeadingStyle = (level: 0 | 1 | 2 | 3) => {
     if (!editor) return;
