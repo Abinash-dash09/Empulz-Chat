@@ -23,7 +23,13 @@ import {
   VolumeX,
   Webhook,
 } from "lucide-react";
-import { ASSIGNABLE_WORKSPACE_ROLES, hasRole, type WorkspaceRole } from "@empulz/shared";
+import {
+  ASSIGNABLE_WORKSPACE_ROLES,
+  WORKSPACE_TEAMS,
+  hasRole,
+  type WorkspaceRole,
+  type WorkspaceTeam,
+} from "@empulz/shared";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -70,6 +76,7 @@ import {
   sendWorkspaceEmailInvite,
   timeoutWorkspaceMember,
   updateWorkspaceMemberRole,
+  updateWorkspaceMemberTeam,
   workspaceKeys,
 } from "../lib/workspace-api";
 import { messageKeys } from "../lib/message-cache";
@@ -318,6 +325,24 @@ export function WorkspaceSettingsView() {
       showToast("Member role updated");
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to update role");
+    }
+  };
+
+  const handleTeamChange = async (userId: string, nextTeam: string) => {
+    setActionError(null);
+    try {
+      await updateWorkspaceMemberTeam(
+        workspaceId,
+        userId,
+        nextTeam === "" ? null : (nextTeam as WorkspaceTeam),
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: workspaceKeys.members(workspaceId) }),
+        queryClient.invalidateQueries({ queryKey: workspaceKeys.channels(workspaceId) }),
+      ]);
+      showToast("Member team updated");
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to update team");
     }
   };
 
@@ -814,6 +839,7 @@ export function WorkspaceSettingsView() {
                         <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-sidebar)] text-[11px] uppercase text-[var(--text-muted)]">
                           <th className="py-3 px-4">Member</th>
                           <th className="py-3 px-4">Role (RBAC)</th>
+                          <th className="py-3 px-4">Team</th>
                           <th className="py-3 px-4">Presence &amp; Status</th>
                           <th className="py-3 px-4">Joined</th>
                           <th className="py-3 px-4 text-right">Actions</th>
@@ -824,6 +850,8 @@ export function WorkspaceSettingsView() {
                           const isSelf = member.id === currentUserId;
                           const canChangeRole =
                             isSuperadmin && !isSelf && member.role !== "superadmin";
+                          const canChangeTeam =
+                            isSuperadmin || (hasRole(myRole, "admin") && member.role === "member");
                           const canManageMember =
                             !isSelf &&
                             (isSuperadmin
@@ -893,6 +921,27 @@ export function WorkspaceSettingsView() {
                                 ) : (
                                   <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-[var(--text-secondary)] uppercase tracking-wider">
                                     {member.role}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4">
+                                {canChangeTeam ? (
+                                  <select
+                                    aria-label={`Team for ${member.displayName}`}
+                                    value={member.team ?? ""}
+                                    onChange={(e) => handleTeamChange(member.id, e.target.value)}
+                                    className="px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                  >
+                                    <option value="">None</option>
+                                    {WORKSPACE_TEAMS.map((t) => (
+                                      <option key={t} value={t}>
+                                        {t}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-[var(--text-secondary)] uppercase tracking-wider">
+                                    {member.team ?? "None"}
                                   </span>
                                 )}
                               </td>

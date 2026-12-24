@@ -21,6 +21,7 @@ import {
 import { authRoutes } from "./auth/routes.js";
 import { loginDemoRoutes } from "./login-demo/routes.js"; // LOGIN-DEMO (removable)
 import { workspaceRoutes } from "./workspaces/routes.js";
+import { teamCodeRoutes } from "./workspaces/team-codes-routes.js";
 import { roleRoutes } from "./roles/routes.js";
 import { channelRoutes } from "./channels/routes.js";
 import { groupDmRoutes } from "./channels/group-dm-routes.js";
@@ -200,6 +201,8 @@ export const DEFAULT_LOG_REDACT_PATHS = [
   "token",
   "*.token",
   "req.query.code",
+  "req.body.code",
+  "body.code",
   "access_token",
   "refresh_token",
   "accessToken",
@@ -703,6 +706,7 @@ export async function buildApp(
     deps: effectiveDeps,
     now: options?.wsOptions?.now,
   });
+  await app.register(teamCodeRoutes, { prefix: "/api/v1", deps: effectiveDeps });
   await app.register(roleRoutes, { prefix: "/api/v1", deps: effectiveDeps });
   await app.register(channelRoutes, { prefix: "/api/v1", deps: effectiveDeps });
   await app.register(groupDmRoutes, { prefix: "/api/v1", deps: effectiveDeps });

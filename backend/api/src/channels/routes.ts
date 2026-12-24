@@ -111,11 +111,11 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               const res = await client.query(
                 `INSERT INTO channels (
                    id, workspace_id, type, name, topic, category_id,
-                   is_announcement, is_default, slow_mode_seconds, position, created_by
+                   is_announcement, is_default, is_listed, slow_mode_seconds, position, created_by
                  )
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
                  RETURNING id, workspace_id, type, name, topic, category_id,
-                           is_announcement, is_default, slow_mode_seconds, position,
+                           is_announcement, is_default, is_listed, slow_mode_seconds, position,
                            created_by, archived_at, created_at`,
                 [
                   channelId,
@@ -126,6 +126,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                   body.categoryId ?? null,
                   body.isAnnouncement ?? false,
                   body.isDefault ?? false,
+                  body.type === "private" ? Boolean(body.isListed) : false,
                   body.slowModeSeconds ?? 0,
                   body.position ?? 0,
                   principal.userId,
@@ -178,6 +179,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                 categoryId: channelRow.category_id ?? null,
                 isAnnouncement: Boolean(channelRow.is_announcement),
                 isDefault: Boolean(channelRow.is_default),
+                isListed: Boolean(channelRow.is_listed),
                 slowModeSeconds: Number(channelRow.slow_mode_seconds ?? 0),
                 position: Number(channelRow.position ?? 0),
                 createdBy: channelRow.created_by,
@@ -302,6 +304,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                c.category_id,
                c.is_announcement,
                c.is_default,
+               c.is_listed,
                c.is_group_dm,
                c.slow_mode_seconds,
                c.position,
@@ -342,7 +345,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                AND (
                  (c.type = 'public' AND (c.archived_at IS NULL OR my_m.user_id IS NOT NULL))
                  OR
-                 (c.type = 'private' AND my_m.user_id IS NOT NULL)
+                 (c.type = 'private' AND (my_m.user_id IS NOT NULL OR (c.is_listed = true AND c.archived_at IS NULL)))
                  OR
                  (c.type = 'dm' AND my_m.user_id IS NOT NULL)
                )
@@ -368,6 +371,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             category_id: string | null;
             is_announcement: boolean;
             is_default: boolean;
+            is_listed: boolean;
             is_group_dm: boolean;
             slow_mode_seconds: number;
             position: number;
@@ -434,7 +438,10 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           ) {
             const filtered: ChannelListRow[] = [];
             for (const row of rows) {
-              if (row.type === "dm") {
+              if (
+                row.type === "dm" ||
+                (row.type === "private" && row.is_listed && !row.is_member)
+              ) {
                 filtered.push(row);
                 continue;
               }
@@ -505,6 +512,17 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                   : null,
               };
             }
+            if (row.type === "private" && !isMember) {
+              return {
+                id: row.id,
+                workspaceId: row.workspace_id,
+                type: "private" as const,
+                name: row.name,
+                categoryId: row.category_id ?? null,
+                isListed: true,
+                isMember: false,
+              };
+            }
             return {
               id: row.id,
               workspaceId: row.workspace_id,
@@ -515,6 +533,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               categoryId: row.category_id ?? null,
               isAnnouncement: Boolean(row.is_announcement),
               isDefault: Boolean(row.is_default),
+              isListed: Boolean(row.is_listed),
               slowModeSeconds: Number(row.slow_mode_seconds ?? 0),
               isFrozen: frozenIds.has(row.id),
               position: Number(row.position ?? 0),
@@ -1504,7 +1523,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             }
 
             const chRes = await client.query(
-              `SELECT id, type, name, topic, description, category_id, is_announcement, is_default, slow_mode_seconds, position
+              `SELECT id, type, name, topic, description, category_id, is_announcement, is_default, is_listed, slow_mode_seconds, position
                FROM channels WHERE id = $1`,
               [channelId],
             );
@@ -1540,6 +1559,12 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             const newIsAnnouncement =
               body.isAnnouncement !== undefined ? body.isAnnouncement : channel.is_announcement;
             const newIsDefault = body.isDefault !== undefined ? body.isDefault : channel.is_default;
+            const newIsListed =
+              channel.type === "private"
+                ? body.isListed !== undefined
+                  ? body.isListed
+                  : channel.is_listed
+                : false;
             const newSlowModeSeconds =
               body.slowModeSeconds !== undefined ? body.slowModeSeconds : channel.slow_mode_seconds;
             const newPosition = body.position !== undefined ? body.position : channel.position;
@@ -1549,10 +1574,10 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               updRes = await client.query(
                 `UPDATE channels 
                  SET name = $1, topic = $2, description = $3, category_id = $4,
-                     is_announcement = $5, is_default = $6, slow_mode_seconds = $7, position = $8
-                 WHERE id = $9 
+                     is_announcement = $5, is_default = $6, is_listed = $7, slow_mode_seconds = $8, position = $9
+                 WHERE id = $10 
                  RETURNING id, workspace_id, type, name, topic, description, category_id,
-                           is_announcement, is_default, slow_mode_seconds, position,
+                           is_announcement, is_default, is_listed, slow_mode_seconds, position,
                            created_by, archived_at, archived_by, created_at`,
                 [
                   newName,
@@ -1561,6 +1586,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                   newCategoryId,
                   newIsAnnouncement,
                   newIsDefault,
+                  newIsListed,
                   newSlowModeSeconds,
                   newPosition,
                   channelId,
@@ -1597,6 +1623,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                 categoryId: updated.category_id ?? null,
                 isAnnouncement: Boolean(updated.is_announcement),
                 isDefault: Boolean(updated.is_default),
+                isListed: Boolean(updated.is_listed),
                 slowModeSeconds: Number(updated.slow_mode_seconds ?? 0),
                 position: Number(updated.position ?? 0),
                 createdBy: updated.created_by,

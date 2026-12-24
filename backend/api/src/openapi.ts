@@ -545,6 +545,7 @@ export const channelDtoSchema = z.object({
   categoryId: z.string().uuid().nullable().optional(),
   isAnnouncement: z.boolean().optional(),
   isDefault: z.boolean().optional(),
+  isListed: z.boolean().optional(),
   slowModeSeconds: z.number().int().optional(),
   position: z.number().int().optional(),
   archivedAt: z.string().nullable(),

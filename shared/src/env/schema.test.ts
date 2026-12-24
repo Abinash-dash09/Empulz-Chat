@@ -295,6 +295,45 @@ describe("serverEnvSchema", () => {
     expect(s3Env.STORAGE_DRIVER).toBe("s3");
     expect(s3Env.S3_BUCKET).toBe("empulz-attachments");
   });
+
+  it("validates optional team codes (min 7 non-space chars, distinct) and SUPERADMIN_EMAILS (max 4)", () => {
+    const ok = parseEnv(serverEnvSchema, {
+      ...validEnv,
+      TEAM_CODE_TECH: "tech team 1",
+      TEAM_CODE_SALES: "sales-team-1",
+      TEAM_CODE_GENERAL: "general-team-1",
+      TEAM_CODE_SUPERADMIN: "super-admin-1",
+      SUPERADMIN_EMAILS: " Alice@Example.com , bob@example.com ",
+    });
+    expect(ok.TEAM_CODE_TECH).toBe("tech team 1");
+    expect(ok.SUPERADMIN_EMAILS).toBe("Alice@Example.com , bob@example.com");
+
+    expect(() => parseEnv(serverEnvSchema, { ...validEnv, TEAM_CODE_TECH: "a b c d e f" })).toThrow(
+      EnvValidationError,
+    );
+
+    expect(() =>
+      parseEnv(serverEnvSchema, {
+        ...validEnv,
+        TEAM_CODE_TECH: "Alpha Beta 1",
+        TEAM_CODE_SALES: "alphabeta1",
+      }),
+    ).toThrow(EnvValidationError);
+
+    expect(() =>
+      parseEnv(serverEnvSchema, {
+        ...validEnv,
+        SUPERADMIN_EMAILS: "a@x.com,b@x.com,c@x.com,d@x.com,e@x.com",
+      }),
+    ).toThrow(EnvValidationError);
+
+    expect(() =>
+      parseEnv(serverEnvSchema, {
+        ...validEnv,
+        SUPERADMIN_EMAILS: "not-an-email",
+      }),
+    ).toThrow(EnvValidationError);
+  });
 });
 
 describe(".env.example", () => {

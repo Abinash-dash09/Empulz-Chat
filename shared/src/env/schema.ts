@@ -128,6 +128,11 @@ export const serverEnvSchema = z
     SENTRY_DSN: optionalNonEmptyString,
     GIPHY_API_KEY: optionalNonEmptyString,
     TENOR_API_KEY: optionalNonEmptyString,
+    TEAM_CODE_TECH: optionalNonEmptyString,
+    TEAM_CODE_SALES: optionalNonEmptyString,
+    TEAM_CODE_GENERAL: optionalNonEmptyString,
+    TEAM_CODE_SUPERADMIN: optionalNonEmptyString,
+    SUPERADMIN_EMAILS: optionalNonEmptyString,
     OPENAI_API_KEY: optionalNonEmptyString,
     AI_API_KEY: optionalNonEmptyString,
     STORAGE_DRIVER: z.preprocess(
@@ -206,6 +211,67 @@ export const serverEnvSchema = z
       path: ["APP_ENCRYPTION_KEY"],
     },
   )
+  .superRefine((data, ctx) => {
+    const codeEntries: Array<
+      [
+        keyof Pick<
+          typeof data,
+          "TEAM_CODE_TECH" | "TEAM_CODE_SALES" | "TEAM_CODE_GENERAL" | "TEAM_CODE_SUPERADMIN"
+        >,
+        string | undefined,
+      ]
+    > = [
+      ["TEAM_CODE_TECH", data.TEAM_CODE_TECH],
+      ["TEAM_CODE_SALES", data.TEAM_CODE_SALES],
+      ["TEAM_CODE_GENERAL", data.TEAM_CODE_GENERAL],
+      ["TEAM_CODE_SUPERADMIN", data.TEAM_CODE_SUPERADMIN],
+    ];
+
+    const seen = new Map<string, string>();
+    for (const [key, raw] of codeEntries) {
+      if (!raw) continue;
+      const normalized = raw.replace(/\s+/g, "").toLowerCase();
+      if (normalized.length < 7) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message: `${key} must be at least 7 characters`,
+        });
+      }
+      const existing = seen.get(normalized);
+      if (existing) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message: `${key} must be different from ${existing}`,
+        });
+      } else {
+        seen.set(normalized, key);
+      }
+    }
+
+    if (data.SUPERADMIN_EMAILS) {
+      const emails = data.SUPERADMIN_EMAILS.split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean);
+      if (emails.length > 4) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["SUPERADMIN_EMAILS"],
+          message: "SUPERADMIN_EMAILS supports at most 4 email addresses",
+        });
+      }
+      for (const email of emails) {
+        if (!z.string().email().safeParse(email).success) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["SUPERADMIN_EMAILS"],
+            message: `Invalid email in SUPERADMIN_EMAILS: ${email}`,
+          });
+        }
+      }
+    }
+  })
   .transform((data) => ({
     ...data,
     PORT: data.PORT ?? (data.NODE_ENV === "production" ? 3000 : 4000),

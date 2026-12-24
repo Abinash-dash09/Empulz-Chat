@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { assertLocalhost, loadEnvIfPresent } from "./seed.js";
+import { promoteUserToSuperAdminInTx } from "../workspaces/default-server.js";
+import { loadEnvIfPresent } from "./seed.js";
 
 export const MAX_SUPER_ADMINS = 4;
 
@@ -11,11 +12,22 @@ export interface GrantSuperAdminResult {
   workspacesUpdated: number;
 }
 
+export function assertGrantRemoteAllowed(urlStr: string): void {
+  if (process.env.ALLOW_REMOTE_GRANT_SUPERADMIN === "1") return;
+  const parsed = new URL(urlStr);
+  const host = parsed.hostname;
+  if (host !== "localhost" && host !== "127.0.0.1") {
+    throw new Error(
+      `Remote guard refusal: grant-superadmin refuses non-localhost database host (${host}) unless ALLOW_REMOTE_GRANT_SUPERADMIN=1.`,
+    );
+  }
+}
+
 /**
  * Grants global super admin (`users.is_super_admin = true`) to an existing
  * non-deleted account by email, enforces the maximum of 4 super admins,
- * ensures 'superadmin' membership in all existing workspaces, and records
- * an audit log — all within a single database transaction.
+ * ensures 'superadmin' membership in all existing workspaces (and all default
+ * server channels if present), and records an audit log — all in one transaction.
  */
 export async function grantSuperAdminByEmail(
   rawEmail: string,
@@ -29,15 +41,15 @@ export async function grantSuperAdminByEmail(
     );
   }
 
-  assertLocalhost(connectionString);
+  assertGrantRemoteAllowed(connectionString);
 
   const normalizedEmail = rawEmail.trim().toLowerCase();
   if (!normalizedEmail || !normalizedEmail.includes("@")) {
     throw new Error("A valid email address is required.");
   }
 
-  const client = new pg.Client({ connectionString });
-  await client.connect();
+  const pool = new pg.Pool({ connectionString, max: 1 });
+  const client = await pool.connect();
 
   try {
     await client.query("BEGIN");
@@ -71,20 +83,13 @@ export async function grantSuperAdminByEmail(
       );
     }
 
-    if (!alreadySuperAdmin) {
-      await client.query(`UPDATE users SET is_super_admin = true WHERE id = $1`, [user.id]);
-    }
-
     const wsRes = await client.query<{ id: string }>(`SELECT id FROM workspaces`);
-    for (const ws of wsRes.rows) {
-      await client.query(
-        `INSERT INTO workspace_members (workspace_id, user_id, role, joined_at)
-         VALUES ($1, $2, 'superadmin', now())
-         ON CONFLICT (workspace_id, user_id)
-         DO UPDATE SET role = 'superadmin'`,
-        [ws.id, user.id],
-      );
-    }
+    const workspaceIds = wsRes.rows.map((r) => r.id);
+
+    await promoteUserToSuperAdminInTx(client, {
+      userId: user.id,
+      workspaceIds,
+    });
 
     // Account-level audit log (workspace_id IS NULL)
     await client.query(
@@ -96,7 +101,7 @@ export async function grantSuperAdminByEmail(
         JSON.stringify({
           email: user.email,
           alreadySuperAdmin,
-          workspacesUpdated: wsRes.rows.length,
+          workspacesUpdated: workspaceIds.length,
         }),
       ],
     );
@@ -107,13 +112,14 @@ export async function grantSuperAdminByEmail(
       userId: user.id,
       email: user.email,
       alreadySuperAdmin,
-      workspacesUpdated: wsRes.rows.length,
+      workspacesUpdated: workspaceIds.length,
     };
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     throw err;
   } finally {
-    await client.end();
+    client.release();
+    await pool.end();
   }
 }
 

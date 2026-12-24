@@ -105,6 +105,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
           <Routes>
             <Route path="/onboarding" element={<OnboardingView />} />
             <Route path="/w/:workspaceId" element={<LocationProbe />} />
+            <Route path="/w/:workspaceId/c/:channelId" element={<LocationProbe />} />
           </Routes>
         </MemoryRouter>,
       );
@@ -143,6 +144,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
           <Routes>
             <Route path="/onboarding" element={<OnboardingView />} />
             <Route path="/w/:workspaceId" element={<LocationProbe />} />
+            <Route path="/w/:workspaceId/c/:channelId" element={<LocationProbe />} />
           </Routes>
         </MemoryRouter>,
       );
@@ -441,7 +443,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       await screen.findByText("Other Member");
       expect(screen.queryByRole("tab", { name: /invites/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^remove$/i })).not.toBeInTheDocument();
-      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: /^role for/i })).not.toBeInTheDocument();
       unmount();
 
       // 2. Admin view
@@ -459,7 +461,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       expect(screen.getByRole("tab", { name: /invites/i })).toBeInTheDocument();
       // Admin can remove member (Other Member), NOT Admin User or self -> exactly 1 Remove button
       expect(screen.getAllByRole("button", { name: /^remove$/i })).toHaveLength(1);
-      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: /^role for/i })).not.toBeInTheDocument();
       adminRender.unmount();
 
       // 3. Superadmin view
@@ -476,7 +478,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       await screen.findByText("Other Member");
       expect(screen.getByRole("tab", { name: /invites/i })).toBeInTheDocument();
       // Superadmin sees role selects and remove buttons for non-self members (2 others)
-      expect(screen.getAllByRole("combobox")).toHaveLength(2);
+      expect(screen.getAllByRole("combobox", { name: /^role for/i })).toHaveLength(2);
       expect(screen.getAllByRole("button", { name: /^remove$/i })).toHaveLength(2);
       // Delete workspace button is visible for superadmin
       expect(screen.getByRole("button", { name: /delete workspace/i })).toBeInTheDocument();
@@ -678,6 +680,164 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(
         /workspace is unavailable or access was removed/i,
       );
+    });
+  });
+
+  describe("Team codes, locked channels, team selector, and quick tour", () => {
+    it("redeems a team code from OnboardingView and navigates to the workspace", async () => {
+      const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === "/api/v1/team-codes/redeem" && init?.method === "POST") {
+          expect(JSON.parse(String(init.body))).toEqual({ code: "tech-code-123" });
+          return makeJsonResponse({
+            workspaceId: "ws-default",
+            welcomeChannelId: "c-welcome",
+            role: "member",
+            team: "tech",
+          });
+        }
+        return makeErrorResponse(404, "NOT_FOUND", "Not found");
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      renderWithQuery(
+        <MemoryRouter initialEntries={["/onboarding"]}>
+          <Routes>
+            <Route path="/onboarding" element={<OnboardingView />} />
+            <Route path="/w/:workspaceId" element={<LocationProbe />} />
+            <Route path="/w/:workspaceId/c/:channelId" element={<LocationProbe />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      fireEvent.change(screen.getByLabelText(/^team code$/i), {
+        target: { value: "tech-code-123" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("location-probe")).toHaveTextContent("/w/ws-default/c/c-welcome");
+      });
+    });
+
+    it("shows locked non-member channels in sidebar with toast and blocks direct URL access", async () => {
+      const channels: ChannelDto[] = [
+        {
+          id: "c-gen",
+          workspaceId: "ws-1",
+          type: "public",
+          name: "general",
+          topic: null,
+          isDefault: true,
+          createdBy: "u-1",
+          archivedAt: null,
+          createdAt: "2026-01-01T00:00:00Z",
+          isMember: true,
+        },
+        {
+          id: "c-locked",
+          workspaceId: "ws-1",
+          type: "private",
+          name: "techies",
+          topic: null,
+          isListed: true,
+          createdBy: "u-1",
+          archivedAt: null,
+          createdAt: "2026-01-01T00:00:00Z",
+          isMember: false,
+        },
+      ];
+
+      const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+        if (url === "/api/v1/workspaces") {
+          return makeJsonResponse({
+            workspaces: [{ id: "ws-1", name: "Empulz Chat", slug: "empulz-chat", role: "member" }],
+          });
+        }
+        if (url === "/api/v1/workspaces/ws-1/channels") {
+          return makeJsonResponse({ channels });
+        }
+        if (url.includes("/categories")) return makeJsonResponse({ categories: [] });
+        if (url.includes("/members")) return makeJsonResponse({ members: [] });
+        if (url.includes("/presence")) return makeJsonResponse({ presence: {} });
+        if (url.includes("/unreads")) return makeJsonResponse({ unreads: [] });
+        if (url.includes("/mentions-reactions"))
+          return makeJsonResponse({ items: [], hasMore: false });
+        if (url.includes("/messages")) return makeJsonResponse({ messages: [], hasMore: false });
+        return makeErrorResponse(404, "NOT_FOUND", "Not found");
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      renderWithQuery(
+        <MemoryRouter initialEntries={["/w/ws-1/c/c-locked"]}>
+          <Routes>
+            <Route path="/w/:workspaceId/c/:channelId" element={<WorkspaceShell />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText(/ask an admin for access/i)).toBeInTheDocument();
+      const lockedBtn = screen.getByRole("button", { name: /techies/i });
+      fireEvent.click(lockedBtn);
+      expect(useUiStore.getState().toast?.message).toBe("Ask an admin for access");
+
+      const tour = screen.getByRole("region", { name: /quick start tour/i });
+      expect(tour.textContent?.toLowerCase()).not.toMatch(
+        /email|reminder|scheduled|push|export|call/,
+      );
+      fireEvent.click(screen.getByRole("button", { name: /dismiss tour/i }));
+      expect(screen.queryByRole("region", { name: /quick start tour/i })).not.toBeInTheDocument();
+    });
+
+    it("allows admin to change a member team in WorkspaceSettingsView", async () => {
+      const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === "/api/v1/workspaces") {
+          return makeJsonResponse({
+            workspaces: [{ id: "ws-1", name: "Empulz Chat", slug: "empulz-chat", role: "admin" }],
+          });
+        }
+        if (url === "/api/v1/workspaces/ws-1/members") {
+          return makeJsonResponse({
+            members: [
+              {
+                id: "u-2",
+                displayName: "Bob Member",
+                avatarUrl: null,
+                role: "member",
+                team: "tech",
+                joinedAt: "2026-01-01T00:00:00Z",
+              },
+            ],
+          });
+        }
+        if (url === "/api/v1/workspaces/ws-1/members/u-2/team" && init?.method === "PATCH") {
+          expect(JSON.parse(String(init.body))).toEqual({ team: "sales" });
+          return makeJsonResponse({ userId: "u-2", team: "sales" });
+        }
+        if (url.includes("/presence")) return makeJsonResponse({ presence: {} });
+        if (url.includes("/invites")) return makeJsonResponse({ invites: [] });
+        if (url.includes("/channels")) return makeJsonResponse({ channels: [] });
+        return makeJsonResponse({});
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      renderWithQuery(
+        <MemoryRouter initialEntries={["/w/ws-1/settings"]}>
+          <Routes>
+            <Route path="/w/:workspaceId/settings" element={<WorkspaceSettingsView />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      fireEvent.click(await screen.findByRole("tab", { name: /members/i }));
+      const select = await screen.findByLabelText(/team for bob member/i);
+      fireEvent.change(select, { target: { value: "sales" } });
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith(
+          "/api/v1/workspaces/ws-1/members/u-2/team",
+          expect.objectContaining({ method: "PATCH" }),
+        );
+      });
     });
   });
 });
