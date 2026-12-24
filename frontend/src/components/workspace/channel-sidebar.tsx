@@ -2,32 +2,22 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlignLeft,
   Archive,
-  AtSign,
-  Bell,
   BellOff,
-  Bookmark,
   ChevronDown,
   ChevronRight,
-  Compass,
   Hash,
-  Headphones,
   Loader2,
   Lock,
   LogOut,
   Megaphone,
   MessageSquarePlus,
-  Mic,
   Plus,
   Search,
-  Settings,
   Shield,
   ShieldPlus,
   SidebarOpen,
-  SquarePen,
   Users,
-  Video,
   X,
 } from "lucide-react";
 import { createChannelSchema, hasRole, type ChannelCategoryDto } from "@empulz/shared";
@@ -37,9 +27,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ApiError } from "../../lib/api-client";
 import { getAvatarTone } from "../../lib/avatar-colors";
 import { CreateGroupDmModal } from "./dialogs/create-group-dm-modal";
-import { clearAllMessageCaches } from "../../lib/message-cache";
+import { signOut } from "../../lib/sign-out";
 import {
-  clearLastWorkspaceId,
   createChannel,
   createOrGetDm,
   createRoleRequest,
@@ -56,7 +45,7 @@ import {
 } from "../../lib/workspace-api";
 import { useUiStore } from "../../stores/ui";
 import { useAuthStore } from "../../stores/auth";
-import { disconnectRealtime, useRealtimeStore } from "../../stores/realtime";
+import { useRealtimeStore } from "../../stores/realtime";
 import { PresenceDot } from "./presence-dot";
 import { QuickSwitcherModal } from "./quick-switcher-modal";
 import { StatusModal } from "./status-modal";
@@ -90,7 +79,6 @@ export function ChannelSidebar({
   const queryClient = useQueryClient();
 
   const currentUser = useAuthStore((s) => s.user);
-  const logout = useAuthStore((s) => s.logout);
   const sidebarOpen = useUiStore((s) => s.sidebarOpen);
   const setSidebarOpen = useUiStore((s) => s.setSidebarOpen);
   const quickSwitcherOpen = useUiStore((s) => s.quickSwitcherOpen);
@@ -101,8 +89,6 @@ export function ChannelSidebar({
   const setMainNavFilter = useUiStore((s) => s.setMainNavFilter);
   const savedItemsOpen = useUiStore((s) => s.savedItemsOpen);
   const toggleSavedItems = useUiStore((s) => s.toggleSavedItems);
-  const clearPendingInviteToken = useUiStore((s) => s.clearPendingInviteToken);
-  const dismissToast = useUiStore((s) => s.dismissToast);
   const showToast = useUiStore((s) => s.showToast);
   const presenceMap = useRealtimeStore((s) => s.presenceByWorkspace[workspace.id]);
 
@@ -227,13 +213,7 @@ export function ChannelSidebar({
 
   const handleLogout = async () => {
     setWorkspaceDropdownOpen(false);
-    disconnectRealtime();
-    await logout();
-    clearAllMessageCaches(queryClient);
-    clearPendingInviteToken();
-    clearLastWorkspaceId();
-    dismissToast();
-    queryClient.clear();
+    await signOut();
     navigate("/login");
   };
 
@@ -330,7 +310,7 @@ export function ChannelSidebar({
   if (!sidebarOpen) {
     return (
       <>
-        <div className="border-r border-[var(--border-hairline)] bg-[var(--bg-sidebar)] p-2 flex flex-col shrink-0">
+        <div className="glass-panel rounded-[20px] p-1.5 flex flex-col shrink-0">
           <Button
             variant="ghost"
             size="icon"
@@ -348,12 +328,12 @@ export function ChannelSidebar({
   return (
     <aside
       aria-label="Channels and Direct Messages"
-      className="w-full lg:w-[264px] shrink-0 h-full border-r border-[var(--border-hairline)] bg-[var(--bg-sidebar)] flex flex-col select-none relative z-20"
+      className="w-full lg:w-[248px] shrink-0 h-full glass-sidebar flex flex-col select-none relative z-20"
     >
       {/* Workspace Header */}
       <div
         ref={dropdownRef}
-        className="px-3 pt-3 pb-2 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2 shrink-0 relative"
+        className="px-2.5 pt-3 pb-2.5 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2 shrink-0 relative"
       >
         <button
           type="button"
@@ -361,21 +341,21 @@ export function ChannelSidebar({
           aria-expanded={workspaceDropdownOpen}
           aria-haspopup="menu"
           aria-label={`Workspace menu for ${workspace.name}`}
-          className="flex items-center justify-between gap-2 min-w-0 flex-1 py-1.5 px-2 rounded-[var(--radius-control)] hover:bg-[var(--bg-hover)] transition-colors text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="group/ws flex items-center justify-between gap-2 min-w-0 flex-1 py-1 px-2 rounded-[var(--radius-control)] hover:bg-[var(--bg-hover)] transition-colors text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
               <span
-                className="font-display font-semibold text-[18px] tracking-tight text-text truncate leading-tight"
+                className="font-display font-bold text-[17px] tracking-tight text-text truncate leading-tight"
                 title={workspace.name}
               >
                 {workspace.name}
               </span>
-              <ChevronDown className="h-3.5 w-3.5 text-muted shrink-0" />
+              <ChevronDown className="h-3.5 w-3.5 text-muted shrink-0 opacity-0 transition-opacity group-hover/ws:opacity-100 pointer-coarse:opacity-100" />
             </div>
             {workspace.role && membersList && (
               <div className="flex items-center gap-1.5 text-[12px] text-muted leading-tight mt-0.5">
-                <span className="font-medium text-primary capitalize">{workspace.role}</span>
+                <span className="font-semibold text-primary capitalize">{workspace.role}</span>
                 <span>·</span>
                 <span>
                   {membersList.length} {membersList.length === 1 ? "member" : "members"}
@@ -393,9 +373,9 @@ export function ChannelSidebar({
           }}
           aria-label="Create new channel"
           title="Create new channel"
-          className="w-8 h-8 rounded-[var(--radius-row)] bg-surface hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] shadow-sm flex items-center justify-center text-[var(--text-secondary)] hover:text-primary transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="glass-chip h-8 px-3 rounded-full text-[12px] font-semibold flex items-center justify-center hover:text-primary transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
-          <SquarePen className="h-4 w-4" />
+          New
         </button>
 
         {onCloseMobile && (
@@ -525,16 +505,13 @@ export function ChannelSidebar({
           <button
             type="button"
             onClick={() => setMainNavFilter(mainNavFilter === "unreads" ? "channel" : "unreads")}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-row)] text-[14px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-row)] text-[13.5px] border border-transparent transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
               mainNavFilter === "unreads"
-                ? "bg-surface shadow-sm text-text font-semibold"
+                ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-text"
             }`}
           >
             <span className="flex items-center gap-2.5">
-              <AlignLeft
-                className={`h-4 w-4 shrink-0 ${mainNavFilter === "unreads" ? "text-primary" : "text-muted"}`}
-              />
               <span>Unreads</span>
             </span>
             {totalUnreadChannels > 0 && (
@@ -547,16 +524,13 @@ export function ChannelSidebar({
           <button
             type="button"
             onClick={() => setMainNavFilter(mainNavFilter === "mentions" ? "channel" : "mentions")}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-row)] text-[14px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-row)] text-[13.5px] border border-transparent transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
               mainNavFilter === "mentions"
-                ? "bg-surface shadow-sm text-text font-semibold"
+                ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-text"
             }`}
           >
             <span className="flex items-center gap-2.5">
-              <AtSign
-                className={`h-4 w-4 shrink-0 ${mainNavFilter === "mentions" ? "text-primary" : "text-muted"}`}
-              />
               <span>Mentions &amp; reactions</span>
             </span>
             {totalMentionCount > 0 && (
@@ -570,16 +544,13 @@ export function ChannelSidebar({
             type="button"
             onClick={toggleSavedItems}
             aria-pressed={savedItemsOpen}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-row)] text-[14px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-row)] text-[13.5px] border border-transparent transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
               savedItemsOpen
-                ? "bg-surface shadow-sm text-text font-semibold"
+                ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-text"
             }`}
           >
             <span className="flex items-center gap-2.5">
-              <Bookmark
-                className={`h-4 w-4 shrink-0 ${savedItemsOpen ? "text-primary" : "text-muted"}`}
-              />
               <span>Saved items</span>
             </span>
           </button>
@@ -588,14 +559,13 @@ export function ChannelSidebar({
             type="button"
             onClick={() => setMainNavFilter(mainNavFilter === "meetings" ? "channel" : "meetings")}
             aria-pressed={mainNavFilter === "meetings"}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-row)] text-[14px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-row)] text-[13.5px] border border-transparent transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
               mainNavFilter === "meetings"
-                ? "bg-surface shadow-sm text-text font-semibold"
+                ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-text"
             }`}
           >
             <span className="flex items-center gap-2.5">
-              <Video className="h-4 w-4 shrink-0 text-forest" />
               <span>Meetings</span>
             </span>
             {isLiveMeeting && (
@@ -627,11 +597,11 @@ export function ChannelSidebar({
                     to={`/w/${workspace.id}/c/${ch.id}`}
                     onClick={() => setMainNavFilter("channel")}
                     aria-current={isActive ? "page" : undefined}
-                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                       isChannelArchived ? "opacity-65 " : ""
                     }${
                       isActive
-                        ? "bg-surface shadow-sm text-text font-semibold"
+                        ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
                         : isMuted
                           ? "text-muted/60 opacity-60 hover:bg-[var(--bg-hover)]"
                           : isUnread
@@ -737,12 +707,12 @@ export function ChannelSidebar({
                                 [cat.id]: !isCollapsed,
                               }))
                             }
-                            className="flex items-center gap-1 font-display italic text-[13px] tracking-wide uppercase text-muted hover:text-text cursor-pointer min-w-0"
+                            className="flex items-center gap-1 group/sec text-[11.5px] font-semibold tracking-wide uppercase text-[var(--text-secondary)] hover:text-text cursor-pointer min-w-0"
                           >
                             {isCollapsed ? (
-                              <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                              <ChevronRight className="order-last h-3 w-3 shrink-0" />
                             ) : (
-                              <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                              <ChevronDown className="order-last h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover/sec:opacity-100 pointer-coarse:opacity-100" />
                             )}
                             <span className="truncate">{cat.name}</span>
                             {isCollapsed && catMentions > 0 && (
@@ -790,12 +760,12 @@ export function ChannelSidebar({
                       <button
                         type="button"
                         onClick={() => setChannelsExpanded((v) => !v)}
-                        className="flex items-center gap-1 font-display italic text-[13px] tracking-wide uppercase text-muted hover:text-text cursor-pointer"
+                        className="flex items-center gap-1 group/sec text-[11.5px] font-semibold tracking-wide uppercase text-[var(--text-secondary)] hover:text-text cursor-pointer"
                       >
                         {channelsExpanded ? (
-                          <ChevronDown className="h-3.5 w-3.5" />
+                          <ChevronDown className="order-last h-3 w-3 opacity-0 transition-opacity group-hover/sec:opacity-100 pointer-coarse:opacity-100" />
                         ) : (
-                          <ChevronRight className="h-3.5 w-3.5" />
+                          <ChevronRight className="order-last h-3 w-3" />
                         )}
                         <span>Channels</span>
                       </button>
@@ -828,7 +798,6 @@ export function ChannelSidebar({
                           onClick={() => setBrowseOpen(true)}
                           className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] text-[13px] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                         >
-                          <Compass className="h-3.5 w-3.5 text-muted shrink-0" />
                           <span>Browse channels</span>
                         </button>
                       </div>
@@ -844,12 +813,12 @@ export function ChannelSidebar({
                 <button
                   type="button"
                   onClick={() => setDmsExpanded((v) => !v)}
-                  className="flex items-center gap-1 font-display italic text-[13px] tracking-wide uppercase text-muted hover:text-text cursor-pointer"
+                  className="flex items-center gap-1 group/sec text-[11.5px] font-semibold tracking-wide uppercase text-[var(--text-secondary)] hover:text-text cursor-pointer"
                 >
                   {dmsExpanded ? (
-                    <ChevronDown className="h-3.5 w-3.5" />
+                    <ChevronDown className="order-last h-3 w-3 opacity-0 transition-opacity group-hover/sec:opacity-100 pointer-coarse:opacity-100" />
                   ) : (
-                    <ChevronRight className="h-3.5 w-3.5" />
+                    <ChevronRight className="order-last h-3 w-3" />
                   )}
                   <span>Direct messages</span>
                 </button>
@@ -868,7 +837,7 @@ export function ChannelSidebar({
                     onClick={() => setDmOpen(true)}
                     aria-label="New message"
                     title="New direct message"
-                    className="p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-80 group-hover/dms:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                    className="order-first p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-0 group-hover/dms:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                   >
                     <MessageSquarePlus className="h-3.5 w-3.5" />
                   </button>
@@ -904,9 +873,9 @@ export function ChannelSidebar({
                           to={`/w/${workspace.id}/c/${dm.id}`}
                           onClick={() => setMainNavFilter("channel")}
                           aria-current={isActive ? "page" : undefined}
-                          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                             isActive
-                              ? "bg-surface shadow-sm text-text font-semibold"
+                              ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
                               : isMuted
                                 ? "text-muted/60 opacity-60 hover:bg-[var(--bg-hover)]"
                                 : isUnread
@@ -1184,16 +1153,16 @@ export function ChannelSidebar({
 
       {/* Sidebar Footer: Status + Visual Audio Placeholders + Profile Settings */}
       {currentUser && (
-        <div className="p-2 border-t border-[var(--border-hairline)] bg-[var(--bg-sidebar)] shrink-0">
-          <div className="flex items-center justify-between px-1.5 py-1.5 rounded-[var(--radius-control)] bg-surface border border-[var(--border-hairline)] shadow-[var(--shadow-sm)] gap-1">
+        <div className="p-2 shrink-0">
+          <div className="flex items-center justify-between glass-card px-2 py-2 rounded-[14px] gap-1">
             <button
               type="button"
               onClick={() => setStatusModalOpen(true)}
               aria-label="Set custom status"
-              className="flex items-center gap-1.5 min-w-0 flex-1 p-0.5 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="flex items-center gap-2 min-w-0 flex-1 p-0.5 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <div className="relative shrink-0">
-                <div className="w-7 h-7 rounded-full bg-forest flex items-center justify-center text-primary-foreground font-medium text-[12px]">
+                <div className="w-8 h-8 rounded-full brand-fill flex items-center justify-center font-semibold text-[12px]">
                   {getInitials(currentUser.displayName)}
                 </div>
                 <span
@@ -1221,40 +1190,13 @@ export function ChannelSidebar({
             </button>
 
             <div className="flex items-center gap-0.5 shrink-0">
-              <button
-                type="button"
-                aria-label="Toggle microphone"
-                aria-disabled="true"
-                title="Voice and video calls coming soon"
-                className="w-5 h-5 p-1 rounded-md text-[var(--text-secondary)] opacity-50 cursor-not-allowed flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                <Mic className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label="Toggle headphones"
-                aria-disabled="true"
-                title="Voice and video calls coming soon"
-                className="w-5 h-5 p-1 rounded-md text-[var(--text-secondary)] opacity-50 cursor-not-allowed flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label="Mute all notifications"
-                aria-disabled="true"
-                title="Voice and video calls coming soon"
-                className="w-5 h-5 p-1 rounded-md text-[var(--text-secondary)] opacity-50 cursor-not-allowed flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                <Bell className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
               <Link
                 to="/settings/profile"
                 aria-label="Profile and session settings"
                 title="Profile & Active Sessions"
-                className="w-5 h-5 p-1 rounded-md text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                className="h-7 px-1.5 rounded-md text-[11.5px] font-semibold text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
               >
-                <Settings className="w-3.5 h-3.5" />
+                Settings
               </Link>
             </div>
           </div>

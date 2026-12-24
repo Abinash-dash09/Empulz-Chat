@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation, useSearchParams } from "react-router";
 import { BRAND_NAME } from "@empulz/shared";
 import { useAuthStore } from "../stores/auth";
@@ -30,12 +30,58 @@ export function SplashScreen() {
   );
 }
 
+/** How long guest pages wait for the session check before showing anyway. */
+const GUEST_PAGE_WAIT_MS = 2500;
+
+/**
+ * True while a guest page (landing, login, signup) should keep showing the splash.
+ * Turns false once the session check has an answer, fails, or takes too long, so an
+ * unreachable API can't block the sign-in page. If the check succeeds later, the
+ * auth status changes and the guards redirect as usual.
+ */
+export function useGuestPageWaiting(): boolean {
+  const isChecking = useAuthStore((s) => s.status === "bootstrapping" && !s.sessionCheckFailed);
+  const [waitedLongEnough, setWaitedLongEnough] = useState(false);
+
+  useEffect(() => {
+    if (!isChecking) return;
+    const timer = window.setTimeout(() => setWaitedLongEnough(true), GUEST_PAGE_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isChecking]);
+
+  return isChecking && !waitedLongEnough;
+}
+
+function ServerUnreachable() {
+  const bootstrap = useAuthStore((s) => s.bootstrap);
+
+  return (
+    <div
+      role="alert"
+      className="flex flex-1 flex-col items-center justify-center gap-4 min-h-screen bg-background text-text p-4 text-center"
+    >
+      <h1 className="text-lg font-semibold">Can&apos;t reach the server</h1>
+      <p className="max-w-sm text-sm text-muted">
+        We couldn&apos;t check your session. Make sure the server is running, then try again.
+      </p>
+      <button
+        type="button"
+        onClick={() => void bootstrap()}
+        className="px-4 py-2 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+      >
+        Try again
+      </button>
+    </div>
+  );
+}
+
 export function ProtectedRoute({ children }: { children?: React.ReactNode }) {
   const status = useAuthStore((s) => s.status);
+  const sessionCheckFailed = useAuthStore((s) => s.sessionCheckFailed);
   const location = useLocation();
 
   if (status === "bootstrapping") {
-    return <SplashScreen />;
+    return sessionCheckFailed ? <ServerUnreachable /> : <SplashScreen />;
   }
 
   if (status === "guest") {
@@ -50,9 +96,10 @@ export function ProtectedRoute({ children }: { children?: React.ReactNode }) {
 
 export function GuestRoute({ children }: { children?: React.ReactNode }) {
   const status = useAuthStore((s) => s.status);
+  const isWaiting = useGuestPageWaiting();
   const [searchParams] = useSearchParams();
 
-  if (status === "bootstrapping") {
+  if (isWaiting) {
     return <SplashScreen />;
   }
 

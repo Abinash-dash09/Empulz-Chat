@@ -363,7 +363,7 @@ describe("Phase 4.2 Offline Sync, Network Store, Outbox & Catch-Up Stream Tests"
     fireEvent.change(composer, { target: { value: "Queued while offline" } });
     fireEvent.keyDown(composer, { key: "Enter" });
 
-    expect(await screen.findByText("Offline — queued for retry")).toBeInTheDocument();
+    expect(await screen.findByText(/Offline — queued for retry/)).toBeInTheDocument();
     expect(deliveredAfterOnline).toHaveLength(0);
 
     // Click Retry Now (still pings health) -> then restore online event

@@ -1,6 +1,6 @@
 import React from "react";
-import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router";
 import { ProtectedRoute, GuestRoute, sanitizeNext } from "../components/route-guards";
 import { useAuthStore } from "../stores/auth";
@@ -11,7 +11,13 @@ describe("Route Guards and Navigation Sanitization", () => {
       status: "guest",
       user: null,
       accessToken: null,
+      sessionCheckFailed: false,
     });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   describe("sanitizeNext helper", () => {
@@ -46,6 +52,21 @@ describe("Route Guards and Navigation Sanitization", () => {
       );
 
       expect(screen.getByRole("status")).toBeInTheDocument();
+      expect(screen.queryByText("Protected Content")).not.toBeInTheDocument();
+    });
+
+    it("offers a retry when the session check failed", () => {
+      useAuthStore.setState({ status: "bootstrapping", sessionCheckFailed: true });
+
+      render(
+        <MemoryRouter>
+          <ProtectedRoute>
+            <div>Protected Content</div>
+          </ProtectedRoute>
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
       expect(screen.queryByText("Protected Content")).not.toBeInTheDocument();
     });
 
@@ -158,6 +179,43 @@ describe("Route Guards and Navigation Sanitization", () => {
         </MemoryRouter>,
       );
 
+      expect(screen.getByText("Guest Login Form")).toBeInTheDocument();
+    });
+
+    it("shows the guest page instead of an endless splash when the API is down", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("Bad Gateway", { status: 502 })),
+      );
+      useAuthStore.setState({ status: "bootstrapping" });
+
+      render(
+        <MemoryRouter>
+          <GuestRoute>
+            <div>Guest Login Form</div>
+          </GuestRoute>
+        </MemoryRouter>,
+      );
+      expect(screen.queryByText("Guest Login Form")).not.toBeInTheDocument();
+
+      await act(() => useAuthStore.getState().bootstrap());
+      expect(screen.getByText("Guest Login Form")).toBeInTheDocument();
+    });
+
+    it("shows the guest page when the session check takes too long", () => {
+      vi.useFakeTimers();
+      useAuthStore.setState({ status: "bootstrapping" });
+
+      render(
+        <MemoryRouter>
+          <GuestRoute>
+            <div>Guest Login Form</div>
+          </GuestRoute>
+        </MemoryRouter>,
+      );
+      expect(screen.queryByText("Guest Login Form")).not.toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(3000));
       expect(screen.getByText("Guest Login Form")).toBeInTheDocument();
     });
   });

@@ -93,9 +93,9 @@ export function ProfileView() {
   };
 
   return (
-    <div className="flex-1 h-full overflow-y-auto paper-canvas bg-[var(--bg-canvas)] text-[var(--text-primary)] select-text">
+    <div className="flex-1 h-full overflow-y-auto text-[var(--text-primary)] select-text">
       {/* Sticky Top Bar */}
-      <header className="min-h-[56px] px-3 sm:px-6 py-2 border-b border-[var(--border-hairline)] bg-[var(--bg-sidebar)] flex items-center justify-between sticky top-0 z-10">
+      <header className="min-h-[56px] px-3 sm:px-6 py-2 border-b border-[var(--border-hairline)] bg-[var(--bg-sidebar)] backdrop-blur-xl flex items-center justify-between sticky top-0 z-10">
         <div className="flex items-center gap-3 min-w-0">
           <Link
             to="/"
@@ -149,7 +149,7 @@ export function ProfileView() {
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
               <div
                 aria-label="Avatar preview"
-                className="h-16 w-16 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center text-xl font-bold shadow-md shrink-0"
+                className="h-16 w-16 rounded-full brand-fill flex items-center justify-center text-xl font-bold shadow-md shrink-0"
               >
                 {initials || <User className="h-7 w-7" />}
               </div>
@@ -228,7 +228,7 @@ export function ProfileView() {
               Appearance
             </h2>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              Choose Warm Paper light, dark espresso, or match your system preference.
+              Choose light, dark, or match your system preference.
             </p>
           </div>
           <div

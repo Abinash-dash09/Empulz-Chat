@@ -136,7 +136,7 @@ export function ChannelBriefCard({
         <div className="max-w-[760px] mx-auto w-full px-3 sm:px-5">
           <div className="mt-3 mb-1 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-surface px-4 py-3 shadow-[var(--shadow-sm)] space-y-2">
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--border-hairline)]">
-              <div className="flex items-center gap-2 font-display text-sm font-medium text-text">
+              <div className="flex items-center gap-2 font-display text-sm font-semibold text-text">
                 <ClipboardList className="h-4 w-4 text-primary shrink-0" />
                 <span>Channel Brief: Welcome to #{channelName}</span>
               </div>

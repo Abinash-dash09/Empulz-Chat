@@ -55,7 +55,7 @@ export function LegalLayout({ title, intro, sections, children }: LegalLayoutPro
 
       <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-8">
         <div className="space-y-3 border-b border-[var(--border-hairline)] pb-6">
-          <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-tight text-text">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-text">
             {title}
           </h1>
           <p className="text-xs font-medium text-muted">Last updated: {LEGAL_LAST_UPDATED}</p>
@@ -84,7 +84,7 @@ export function LegalLayout({ title, intro, sections, children }: LegalLayoutPro
           </ol>
         </nav>
 
-        <article className="space-y-8 text-sm sm:text-[15px] leading-7 text-[var(--text-secondary)] [&_h2]:font-display [&_h2]:text-xl [&_h2]:sm:text-2xl [&_h2]:font-medium [&_h2]:text-text [&_h2]:mb-2.5 [&_h2]:scroll-mt-20 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1.5 [&_ul]:mt-2 [&_p+p]:mt-2">
+        <article className="space-y-8 text-sm sm:text-[15px] leading-7 text-[var(--text-secondary)] [&_h2]:font-display [&_h2]:text-xl [&_h2]:sm:text-2xl [&_h2]:font-semibold [&_h2]:text-text [&_h2]:mb-2.5 [&_h2]:scroll-mt-20 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1.5 [&_ul]:mt-2 [&_p+p]:mt-2">
           {children}
         </article>
       </main>

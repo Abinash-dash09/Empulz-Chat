@@ -17,6 +17,8 @@ export interface AuthState {
   status: AuthStatus;
   user: AuthUser | null;
   accessToken: string | null;
+  /** The last session check ended without an answer (API down, 5xx or timeout). */
+  sessionCheckFailed: boolean;
   setAuth: (accessToken: string, user: AuthUser) => void;
   setUser: (user: AuthUser) => void;
   setAccessToken: (accessToken: string) => void;
@@ -31,6 +33,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   status: "bootstrapping",
   user: null,
   accessToken: null,
+  sessionCheckFailed: false,
 
   setAuth: (accessToken: string, user: AuthUser) => {
     set({
@@ -57,10 +60,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   bootstrap: async () => {
+    // The sign-in form can be used while this check is still running, so a late
+    // answer must never overwrite a session the user has just started.
+    const tokenAtStart = get().accessToken;
+    const signedInMeanwhile = (expectedToken: string | null) =>
+      get().status === "authed" && get().accessToken !== expectedToken;
+
+    set({ sessionCheckFailed: false });
     try {
       const refreshResult = await attemptTokenRefresh();
       if (refreshResult.unauthorized) {
-        get().clearAuth();
+        if (!signedInMeanwhile(tokenAtStart)) {
+          get().clearAuth();
+        }
         return;
       }
 
@@ -79,6 +91,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         signal: AbortSignal.timeout(BOOTSTRAP_TIMEOUT_MS),
       });
 
+      if (signedInMeanwhile(token)) {
+        return;
+      }
+
       if (meRes.status === 401 || meRes.status === 403) {
         get().clearAuth();
         return;
@@ -96,6 +112,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     } catch {
       // Network error or timeout (e.g. Render cold start) must not log the user out
+    } finally {
+      // Still undecided: let the UI move on instead of showing the splash forever
+      if (get().status === "bootstrapping") {
+        set({ sessionCheckFailed: true });
+      }
     }
   },
 

@@ -1,23 +1,26 @@
 import React, { useState, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { Eye, EyeOff } from "lucide-react";
 import { signupSchema } from "@empulz/shared";
-import { Button } from "../components/ui/button";
 import { useAuthStore, type AuthUser } from "../stores/auth";
 import { apiClient } from "../lib/api-client";
 import { formatAuthErrorMessage, type FormattedAuthError } from "../lib/error-formatter";
 import { sanitizeNext } from "../components/route-guards";
+import { AuthAlertBanner, PasswordStrengthMeter } from "../components/auth/auth-shell";
 import {
-  AUTH_ERROR_CLASS,
-  AUTH_LABEL_CLASS,
-  AuthAlertBanner,
-  AuthBrandHeader,
-  AuthCard,
-  AuthShell,
-  PasswordStrengthMeter,
-  authInputClass,
-} from "../components/auth/auth-shell";
-import { SiteFooter } from "../components/site-footer";
+  AuthPageLayout,
+  AuthSwitch,
+  FieldError,
+  PasswordInput,
+} from "../components/marketing/AuthPageLayout";
+import {
+  FIELD,
+  FIELD_GROUP,
+  FORM,
+  LABEL,
+  PRIMARY_BUTTON,
+  SMALL_TEXT,
+  TEXT_ACTION,
+} from "../components/marketing/auth-page-styles";
 
 interface SignupResponse {
   accessToken: string;
@@ -103,151 +106,126 @@ export function SignupView() {
   };
 
   return (
-    <AuthShell>
-      <AuthCard>
-        <AuthBrandHeader badge="signup" subtitle="Create your Empulz engineer account" />
-
-        {/* Global Error Alert */}
-        {formError && (
+    <AuthPageLayout
+      title="Join your team."
+      accent="Start chatting today."
+      tagline="Create your account and get everyone in one place."
+      cardTitle="Create account"
+      cardSubtitle="It only takes a minute to get started"
+    >
+      {formError && (
+        <div className="auth-scaled shake rounded-lg bg-white/85">
           <AuthAlertBanner message={formError.message} requestId={formError.requestId} />
-        )}
-
-        {/* Signup Form */}
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          {/* Display Name Field */}
-          <div className="space-y-1.5">
-            <label htmlFor="displayName" className={AUTH_LABEL_CLASS}>
-              Display Name
-            </label>
-            <input
-              ref={displayNameRef}
-              id="displayName"
-              name="displayName"
-              type="text"
-              autoComplete="name"
-              required
-              aria-invalid={!!fieldErrors.displayName}
-              aria-describedby={fieldErrors.displayName ? "displayName-error" : undefined}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className={authInputClass(!!fieldErrors.displayName)}
-              placeholder="Alex Rivers"
-            />
-            {fieldErrors.displayName && (
-              <p id="displayName-error" role="alert" className={AUTH_ERROR_CLASS}>
-                {fieldErrors.displayName}
-              </p>
-            )}
-          </div>
-
-          {/* Email Field */}
-          <div className="space-y-1.5">
-            <label htmlFor="email" className={AUTH_LABEL_CLASS}>
-              Email Address
-            </label>
-            <input
-              ref={emailRef}
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              required
-              aria-invalid={!!fieldErrors.email}
-              aria-describedby={fieldErrors.email ? "email-error" : undefined}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className={authInputClass(!!fieldErrors.email)}
-              placeholder="you@example.com"
-            />
-            {fieldErrors.email && (
-              <p id="email-error" role="alert" className={AUTH_ERROR_CLASS}>
-                {fieldErrors.email}
-              </p>
-            )}
-          </div>
-
-          {/* Password Field */}
-          <div className="space-y-1.5">
-            <label htmlFor="password" className={AUTH_LABEL_CLASS}>
-              Password (min 10 characters)
-            </label>
-            <div className="relative">
-              <input
-                ref={passwordRef}
-                id="password"
-                name="password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="new-password"
-                required
-                aria-invalid={!!fieldErrors.password}
-                aria-describedby={fieldErrors.password ? "password-error" : undefined}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className={authInputClass(!!fieldErrors.password, "pr-10")}
-                placeholder="••••••••••"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute inset-y-0 right-0 px-3 flex items-center text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-r-[var(--radius-control)] cursor-pointer"
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-            <PasswordStrengthMeter password={password} />
-            {fieldErrors.password && (
-              <p id="password-error" role="alert" className={AUTH_ERROR_CLASS}>
-                {fieldErrors.password}
-              </p>
-            )}
-          </div>
-
-          {/* Submit Button */}
-          <Button
-            type="submit"
-            isLoading={isSubmitting}
-            aria-busy={isSubmitting}
-            className="w-full mt-2 py-2.5 font-semibold"
-          >
-            {isSubmitting ? "Creating account..." : "Create Account"}
-          </Button>
-
-          <p className="text-[11px] leading-relaxed text-center text-[var(--text-muted)] pt-1">
-            By creating an account, you agree to our{" "}
-            <Link
-              to="/termsofconditions"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary hover:underline"
-            >
-              Terms and Conditions
-            </Link>{" "}
-            and{" "}
-            <Link
-              to="/privacypolicy"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary hover:underline"
-            >
-              Privacy Policy
-            </Link>
-            .
-          </p>
-        </form>
-
-        {/* Footer Link */}
-        <div className="text-center pt-2 border-t border-[var(--border-hairline)] text-xs text-muted">
-          Already have an account?{" "}
-          <Link
-            to={loginLink}
-            className="font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1"
-          >
-            Sign in
-          </Link>
         </div>
-      </AuthCard>
-      <SiteFooter className="mt-4 border-t-0" />
-    </AuthShell>
+      )}
+
+      <form onSubmit={handleSubmit} noValidate className={FORM}>
+        <div className={FIELD_GROUP}>
+          <label htmlFor="displayName" className={LABEL}>
+            Display name
+          </label>
+          <input
+            ref={displayNameRef}
+            id="displayName"
+            name="displayName"
+            type="text"
+            autoComplete="name"
+            required
+            aria-invalid={!!fieldErrors.displayName}
+            aria-describedby={fieldErrors.displayName ? "displayName-error" : undefined}
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            placeholder="Alex Rivers"
+            className={FIELD}
+          />
+          {fieldErrors.displayName && (
+            <FieldError id="displayName-error">{fieldErrors.displayName}</FieldError>
+          )}
+        </div>
+
+        <div className={FIELD_GROUP}>
+          <label htmlFor="email" className={LABEL}>
+            Email address
+          </label>
+          <input
+            ref={emailRef}
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            aria-invalid={!!fieldErrors.email}
+            aria-describedby={fieldErrors.email ? "email-error" : undefined}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            className={FIELD}
+          />
+          {fieldErrors.email && <FieldError id="email-error">{fieldErrors.email}</FieldError>}
+        </div>
+
+        <div className={FIELD_GROUP}>
+          <label htmlFor="password" className={LABEL}>
+            Password (min 10 characters)
+          </label>
+          <PasswordInput
+            ref={passwordRef}
+            id="password"
+            name="password"
+            autoComplete="new-password"
+            required
+            aria-invalid={!!fieldErrors.password}
+            aria-describedby={fieldErrors.password ? "password-error" : undefined}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            visible={showPassword}
+            onToggle={() => setShowPassword((v) => !v)}
+          />
+          {password && (
+            <div className="auth-scaled enter-fade">
+              <PasswordStrengthMeter password={password} />
+            </div>
+          )}
+          {fieldErrors.password && (
+            <FieldError id="password-error">{fieldErrors.password}</FieldError>
+          )}
+        </div>
+
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          aria-busy={isSubmitting}
+          className={`${PRIMARY_BUTTON} whitespace-pre`}
+        >
+          {isSubmitting ? (
+            "Creating account..."
+          ) : (
+            <>
+              Create account{"  "}
+              <span className="arrow">→</span>
+            </>
+          )}
+        </button>
+      </form>
+
+      <p className={`text-center leading-snug ${SMALL_TEXT}`}>
+        By creating an account, you agree to our{" "}
+        <Link
+          to="/termsofconditions"
+          target="_blank"
+          rel="noopener noreferrer"
+          className={TEXT_ACTION}
+        >
+          Terms and Conditions
+        </Link>{" "}
+        and{" "}
+        <Link to="/privacypolicy" target="_blank" rel="noopener noreferrer" className={TEXT_ACTION}>
+          Privacy Policy
+        </Link>
+        .
+      </p>
+
+      <AuthSwitch question="Already have an account?" to={loginLink} label="Sign in" />
+    </AuthPageLayout>
   );
 }

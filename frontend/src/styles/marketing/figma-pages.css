@@ -1,0 +1,201 @@
+/* Type utilities and responsive scaling for the landing (/welcome) and sign-in (/login) pages. */
+
+/* Desktop layout: the whole page is scaled to fit the window, so it never scrolls. */
+@custom-variant desk (@media (min-width: 1100px) and (min-height: 540px) and (min-aspect-ratio: 5/4));
+
+@utility font-regular {
+  font-family: "Inter Variable", "Inter", Arial, sans-serif;
+  font-weight: 400;
+}
+@utility font-medium-face {
+  font-family: "Inter Variable", "Inter", Arial, sans-serif;
+  font-weight: 500;
+}
+@utility font-semi {
+  font-family: "Inter Variable", "Inter", Arial, sans-serif;
+  font-weight: 600;
+}
+@utility font-bold-face {
+  font-family: "Inter Variable", "Inter", Arial, sans-serif;
+  font-weight: 700;
+}
+@utility font-poppins {
+  font-family: "Poppins", Arial, sans-serif;
+  font-weight: 700;
+}
+@utility font-poppins-italic {
+  font-family: "Poppins", Arial, sans-serif;
+  font-weight: 700;
+  font-style: italic;
+}
+
+@layer utilities {
+  .landing-frame {
+    container-type: inline-size;
+  }
+
+  /* These pages are always light, so theme colours must not follow the app's dark mode. */
+  .marketing-page {
+    --color-surface: var(--surface);
+    --color-border: var(--border);
+    --color-text: var(--text);
+    --color-muted: var(--muted);
+    --color-primary: var(--primary);
+    --color-danger: var(--danger);
+  }
+
+  .marketing-page button:enabled {
+    cursor: pointer;
+  }
+
+  .marketing-page :where(a, button, input):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  /* tan(atan2(a, b)) is a / b as a plain number, which also works where calc() can't divide lengths. */
+  .hero-art {
+    zoom: calc(tan(atan2(100cqw, 1300px)));
+  }
+
+  /* Shared app widgets (alerts, Test Login, password meter) follow the scale of the auth card. */
+  .auth-scaled {
+    zoom: 1;
+  }
+
+  @variant desk {
+    .landing-layout {
+      width: 1920px;
+      zoom: min(tan(atan2(100cqw, 1920px)), tan(atan2(100dvh, 1022px)));
+    }
+
+    .landing-frame {
+      background-color: #511703;
+    }
+
+    .hero-art {
+      zoom: 1;
+    }
+
+    .feature-layout {
+      grid-template-columns: 314.64px 291.68px 272.15px 358.28px minmax(0, 1fr);
+    }
+
+    .feature-layout > :nth-child(4) > span {
+      translate: -42px 0;
+    }
+
+    .ai-visual {
+      flex: 0 0 769.37px;
+    }
+
+    .auth-scaled {
+      zoom: clamp(0.8, tan(atan2(var(--d), 1px)) * 1.1, 1.6);
+    }
+  }
+
+  /* Motion. Entrances end on the element's own styles; loops only move translate/scale. */
+  .enter-up {
+    animation: enter-up 0.7s cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0s) backwards;
+  }
+
+  .enter-left {
+    animation: enter-left 0.7s cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0s) backwards;
+  }
+
+  .enter-pop {
+    animation: enter-pop 0.6s cubic-bezier(0.34, 1.4, 0.64, 1) var(--delay, 0s) backwards;
+  }
+
+  .enter-fade {
+    animation: enter-fade 0.8s ease-out var(--delay, 0s) backwards;
+  }
+
+  .floating {
+    animation: floating var(--float-time, 5s) ease-in-out var(--delay, 0s) infinite alternate;
+  }
+
+  .lift {
+    transition:
+      translate 0.2s ease-out,
+      scale 0.2s ease-out,
+      filter 0.2s ease-out,
+      background-color 0.2s ease-out;
+  }
+
+  .lift:hover:not(:disabled) {
+    translate: 0 -2px;
+  }
+
+  .lift:active:not(:disabled) {
+    translate: 0;
+    scale: 0.98;
+  }
+
+  .lift .arrow {
+    display: inline-block;
+    transition: translate 0.2s ease-out;
+  }
+
+  .lift:hover .arrow {
+    translate: 4px 0;
+  }
+
+  .shake {
+    animation: shake 0.4s ease-in-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .marketing-page * {
+      animation-delay: 0s !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@keyframes enter-up {
+  from {
+    opacity: 0;
+    translate: 0 26px;
+  }
+}
+
+@keyframes enter-left {
+  from {
+    opacity: 0;
+    translate: -30px 0;
+  }
+}
+
+@keyframes enter-pop {
+  from {
+    opacity: 0;
+    scale: 0.7;
+  }
+}
+
+@keyframes enter-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes floating {
+  to {
+    translate: 0 var(--float, -10px);
+  }
+}
+
+@keyframes shake {
+  25% {
+    translate: -6px 0;
+  }
+  50% {
+    translate: 5px 0;
+  }
+  75% {
+    translate: -3px 0;
+  }
+}

@@ -16,10 +16,8 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
     "bg-primary text-primary-foreground hover:bg-primary-hover shadow-[var(--shadow-sm)] border border-transparent",
   primary:
     "bg-primary text-primary-foreground hover:bg-primary-hover shadow-[var(--shadow-sm)] border border-transparent",
-  secondary:
-    "bg-surface text-text border border-[var(--border-hairline)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-subtle)]",
-  outline:
-    "border border-[var(--border-hairline)] bg-surface text-text hover:bg-[var(--bg-hover)] hover:border-[var(--border-subtle)]",
+  secondary: "glass-chip hover:border-[var(--border-subtle)] hover:shadow-[var(--shadow-sm)]",
+  outline: "glass-chip hover:border-[var(--border-subtle)] hover:shadow-[var(--shadow-sm)]",
   ghost: "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]",
   destructive:
     "bg-danger text-danger-foreground hover:bg-danger/90 shadow-[var(--shadow-sm)] border border-transparent",
@@ -54,7 +52,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         type={type}
         disabled={disabled || isLoading}
         className={cn(
-          "inline-flex items-center justify-center font-medium rounded-[var(--radius-control)] transition-colors duration-150",
+          "inline-flex shrink-0 items-center justify-center whitespace-nowrap font-semibold rounded-full transition duration-150",
           "focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none",
           "motion-reduce:transition-none disabled:opacity-50 disabled:pointer-events-none cursor-pointer",
           VARIANT_CLASSES[variant],

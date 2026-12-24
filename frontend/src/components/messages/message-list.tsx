@@ -21,9 +21,7 @@ import {
   RefreshCw,
   RotateCcw,
   SmilePlus,
-  Terminal,
   Trash2,
-  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -57,6 +55,7 @@ import { EmojiPicker } from "./emoji-picker";
 import { FormattedBody } from "./formatted-body";
 import { GitHubUnfurlCard } from "./github-unfurl-card";
 import { GoogleDriveUnfurlCard } from "./google-drive-unfurl-card";
+import { MessageComposer } from "./message-composer";
 
 export const QUICK_REACTION_EMOJIS = ["👍", "❤️", "🚀"] as const;
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
@@ -572,8 +571,8 @@ export function MessageList({
     setEditDraft("");
   };
 
-  const submitEdit = async (messageId: string) => {
-    const trimmed = editDraft.trim();
+  const submitEdit = async (messageId: string, bodyOverride?: string) => {
+    const trimmed = (bodyOverride ?? editDraft).trim();
     if (!trimmed || trimmed.length > MAX_MESSAGE_BODY_LENGTH || isSavingEdit) return;
     setIsSavingEdit(true);
     try {
@@ -719,7 +718,7 @@ export function MessageList({
                       className="flex items-center gap-4 my-5 select-none"
                     >
                       <div className="flex-1 h-px bg-[var(--border-subtle)]" />
-                      <span className="font-display italic text-[14px] text-muted px-1">
+                      <span className="font-display italic font-bold text-[13.5px] text-[var(--text-secondary)] px-1">
                         {dateLabel}
                       </span>
                       <div className="flex-1 h-px bg-[var(--border-subtle)]" />
@@ -742,19 +741,18 @@ export function MessageList({
                   )}
 
                   {msg.kind === "system" ? (
-                    <div className="py-1.5 px-3 my-1 rounded-md bg-subtle border border-dashed border-[var(--border-hairline)] flex items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
-                      <Terminal className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <div className="glass-card py-1.5 px-3 my-1 rounded-[10px] flex items-center justify-center gap-2 text-[12.5px] text-[var(--text-secondary)]">
                       <span>
                         {msg.author.displayName} {msg.body ?? "updated the channel"}
                       </span>
-                      <span className="text-[11px] tabular-nums opacity-75">
+                      <span className="text-[12px] tabular-nums">
                         {formatMessageTime(msg.createdAt)}
                       </span>
                     </div>
                   ) : (
                     <div
                       data-message-id={msg.id}
-                      className={`group relative rounded-lg px-2.5 transition-colors ${
+                      className={`group relative rounded-xl px-2.5 transition-colors ${
                         grouped ? "py-1" : "py-2 mt-1.5"
                       } ${
                         isHighlighted
@@ -904,7 +902,7 @@ export function MessageList({
                                 <div
                                   role="dialog"
                                   aria-label="Schedule reminder"
-                                  className="absolute right-0 top-full mt-1 z-30 w-56 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1.5 shadow-xl text-xs"
+                                  className="absolute right-0 top-full mt-1 z-30 w-56 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5 shadow-xl text-xs"
                                 >
                                   <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                                     Remind me
@@ -977,7 +975,7 @@ export function MessageList({
                                         type="datetime-local"
                                         value={customReminderAt}
                                         onChange={(e) => setCustomReminderAt(e.target.value)}
-                                        className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                                        className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
                                       />
                                       <div className="flex justify-end gap-1">
                                         <Button
@@ -1160,41 +1158,27 @@ export function MessageList({
                               This message was deleted
                             </p>
                           ) : isEditing ? (
-                            <div className="space-y-2 py-1 max-w-2xl">
-                              <textarea
-                                aria-label="Edit message"
-                                value={editDraft}
-                                onChange={(e) => setEditDraft(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Escape") {
-                                    e.preventDefault();
-                                    cancelEdit();
-                                  } else if (e.key === "Enter" && !e.shiftKey) {
-                                    e.preventDefault();
-                                    void submitEdit(msg.id);
-                                  }
-                                }}
-                                rows={2}
-                                className="w-full rounded-lg border border-primary bg-[var(--bg-elevated)] px-3 py-2 text-[13.5px] text-[var(--text-primary)] focus:outline-none"
-                              />
-                              <div className="flex items-center gap-2 text-xs">
-                                <Button
-                                  size="sm"
-                                  onClick={() => void submitEdit(msg.id)}
-                                  disabled={
-                                    isSavingEdit ||
-                                    editDraft.trim().length === 0 ||
-                                    editDraft.trim().length > MAX_MESSAGE_BODY_LENGTH
-                                  }
-                                >
-                                  Save
-                                </Button>
-                                <Button size="sm" variant="ghost" onClick={cancelEdit}>
-                                  <X className="h-3.5 w-3.5 mr-1" />
-                                  Cancel
-                                </Button>
-                              </div>
-                            </div>
+                            <MessageComposer
+                              key={`edit-${msg.id}`}
+                              mode="edit"
+                              workspaceId={workspaceId}
+                              channelId={msg.channelId}
+                              channelName="message"
+                              placeholder="Edit message..."
+                              ariaLabel="Edit message"
+                              initialBody={msg.body ?? ""}
+                              initialAttachments={msg.attachments}
+                              isSavingEdit={isSavingEdit}
+                              onSaveEdit={(nextBody) => submitEdit(msg.id, nextBody)}
+                              onCancelEdit={cancelEdit}
+                              isArchived={false}
+                              isMember={true}
+                              isJoining={false}
+                              members={members}
+                              typingNames={[]}
+                              onJoinChannel={async () => {}}
+                              onSendMessage={() => {}}
+                            />
                           ) : msg.isOneTimeView ? (
                             <div className="my-1">
                               {revealedSecrets[msg.id] ? (
@@ -1526,7 +1510,10 @@ export function MessageList({
                           {isFailed && msg.clientMsgId && (
                             <div className="mt-1.5 inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-lg bg-[var(--status-danger-soft)] border border-danger/35 text-xs text-danger">
                               <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                              <span>{msg.errorMessage || "Failed to send"}</span>
+                              <span className="font-semibold">Failed</span>
+                              {msg.errorMessage && msg.errorMessage !== "Failed to send" && (
+                                <span className="text-[11px] opacity-90">({msg.errorMessage})</span>
+                              )}
                               <Button
                                 type="button"
                                 size="sm"
@@ -1629,7 +1616,7 @@ export function MessageList({
             size="sm"
             variant="outline"
             onClick={scrollToFirstUnread}
-            className="rounded-full shadow-lg gap-1.5 text-xs bg-[var(--bg-panel)] border-danger/40 text-danger hover:bg-[var(--status-danger-soft)] whitespace-nowrap"
+            className="rounded-full shadow-lg gap-1.5 text-xs bg-[var(--bg-elevated)] border-danger/40 text-danger hover:bg-[var(--status-danger-soft)] whitespace-nowrap"
           >
             <ArrowUp className="h-3.5 w-3.5" />
             Jump to first unread

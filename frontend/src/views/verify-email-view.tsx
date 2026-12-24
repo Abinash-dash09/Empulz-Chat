@@ -106,7 +106,7 @@ export function VerifyEmailView() {
               <CheckCircle2 className="h-7 w-7 text-forest" />
             </div>
             <div className="space-y-1">
-              <h2 className="font-display text-lg font-medium text-text">Email verified</h2>
+              <h2 className="font-display text-lg font-semibold text-text">Email verified</h2>
               <p className="text-sm text-[var(--text-secondary)]">
                 Your email address has been confirmed successfully.
               </p>

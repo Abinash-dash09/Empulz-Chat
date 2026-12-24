@@ -1,0 +1,20 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="248.038" height="248.038" viewBox="0 0 248.038 248.038" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Orb coral" filter="url(#filter0_d_0_28)">
+<circle cx="124.019" cy="96.4593" r="55.1196" fill="url(#paint0_linear_0_28)"/>
+</g>
+<defs>
+<filter id="filter0_d_0_28" x="0" y="0" width="248.038" height="248.038" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="27.5598"/>
+<feGaussianBlur stdDeviation="34.4498"/>
+<feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 0.239216 0 0 0 0 0.180392 0 0 0 0.35 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_28"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_28" result="shape"/>
+</filter>
+<linearGradient id="paint0_linear_0_28" x1="84.648" y1="57.0882" x2="163.39" y2="135.83" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FFB27A"/>
+<stop offset="1" stop-color="#FF3D2E"/>
+</linearGradient>
+</defs>
+</svg>

@@ -7,6 +7,7 @@ export type InlineNode =
   | { type: "text"; value: string }
   | { type: "bold"; children: InlineNode[] }
   | { type: "italic"; children: InlineNode[] }
+  | { type: "underline"; children: InlineNode[] }
   | { type: "strike"; children: InlineNode[] }
   | { type: "inline_code"; value: string }
   | { type: "link"; href: string; label: string }
@@ -15,6 +16,9 @@ export type InlineNode =
 
 export type BlockNode =
   | { type: "paragraph"; inlines: InlineNode[] }
+  | { type: "heading"; level: 1 | 2 | 3; inlines: InlineNode[] }
+  | { type: "bullet_list"; items: InlineNode[][] }
+  | { type: "ordered_list"; items: InlineNode[][] }
   | { type: "code_block"; language?: string; code: string }
   | { type: "blockquote"; blocks: BlockNode[] };
 
@@ -108,7 +112,20 @@ export function parseInlineNodes(input: string, options?: ParseMarkdownOptions):
       }
     }
 
-    // 3. Strikethrough ~~...~~
+    // 3. Underline <u>...</u>
+    if (input.startsWith("<u>", i)) {
+      const closeIdx = input.indexOf("</u>", i + 3);
+      if (closeIdx > i + 3 && !input.slice(i + 3, closeIdx).includes("\n")) {
+        nodes.push({
+          type: "underline",
+          children: parseInlineNodes(input.slice(i + 3, closeIdx), options),
+        });
+        i = closeIdx + 4;
+        continue;
+      }
+    }
+
+    // 4. Strikethrough ~~...~~ or ~...~
     if (input.startsWith("~~", i)) {
       const closeIdx = input.indexOf("~~", i + 2);
       if (closeIdx > i + 2 && !input.slice(i + 2, closeIdx).includes("\n")) {
@@ -118,6 +135,20 @@ export function parseInlineNodes(input: string, options?: ParseMarkdownOptions):
         });
         i = closeIdx + 2;
         continue;
+      }
+    }
+    if (input[i] === "~" && !input.startsWith("~~", i)) {
+      const closeIdx = input.indexOf("~", i + 1);
+      if (closeIdx > i + 1) {
+        const inner = input.slice(i + 1, closeIdx);
+        if (!/^\s/.test(inner) && !/\s$/.test(inner) && !inner.includes("\n")) {
+          nodes.push({
+            type: "strike",
+            children: parseInlineNodes(inner, options),
+          });
+          i = closeIdx + 1;
+          continue;
+        }
       }
     }
 
@@ -288,6 +319,44 @@ export function parseMarkdownLite(input: string, options?: ParseMarkdownOptions)
         type: "blockquote",
         blocks: parseMarkdownLite(quoteLines.join("\n"), options),
       });
+      continue;
+    }
+
+    // Headings (# / ## / ###)
+    const headingMatch = /^(#{1,3})\s+(.*)$/.exec(line);
+    if (headingMatch) {
+      flushParagraph();
+      const level = headingMatch[1]!.length as 1 | 2 | 3;
+      blocks.push({
+        type: "heading",
+        level,
+        inlines: parseInlineNodes(headingMatch[2] ?? "", options),
+      });
+      idx += 1;
+      continue;
+    }
+
+    // Bullet list items starting with "- "
+    if (line.startsWith("- ")) {
+      flushParagraph();
+      const items: InlineNode[][] = [];
+      while (idx < lines.length && lines[idx]!.startsWith("- ")) {
+        items.push(parseInlineNodes(lines[idx]!.slice(2), options));
+        idx += 1;
+      }
+      blocks.push({ type: "bullet_list", items });
+      continue;
+    }
+
+    // Ordered list items starting with "1. "
+    if (/^\d+\.\s/.test(line)) {
+      flushParagraph();
+      const items: InlineNode[][] = [];
+      while (idx < lines.length && /^\d+\.\s/.test(lines[idx]!)) {
+        items.push(parseInlineNodes(lines[idx]!.replace(/^\d+\.\s/, ""), options));
+        idx += 1;
+      }
+      blocks.push({ type: "ordered_list", items });
       continue;
     }
 

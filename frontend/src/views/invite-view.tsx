@@ -85,7 +85,7 @@ export function InviteView() {
 
         {!activeToken ? (
           <div className="space-y-4">
-            <h1 className="font-display text-xl font-medium text-text">Invite unavailable</h1>
+            <h1 className="font-display text-xl font-semibold text-text">Invite unavailable</h1>
             <p role="alert" className="text-sm text-danger">
               This invite is invalid or expired
             </p>
