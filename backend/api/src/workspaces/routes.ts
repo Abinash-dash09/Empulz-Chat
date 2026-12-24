@@ -123,7 +123,10 @@ export const workspaceRoutes: FastifyPluginAsync<{
       // Workspace ID and identity
       const workspaceId = crypto.randomUUID();
       const name = body.name.trim();
-      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+      const slug = name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
 
       const newWorkspace = await withTenantContext(
         pool,
@@ -364,29 +367,58 @@ export const workspaceRoutes: FastifyPluginAsync<{
 
           // Delete child records referencing workspaces / channels / members in correct dependency order
           await client.query(`DELETE FROM ai_summaries WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM analytics_daily_rollups WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM analytics_daily_rollups WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
           await client.query(`DELETE FROM audit_logs WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM workspace_exports WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM workspace_invites WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM workspace_import_jobs WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM workspace_onboarding_steps WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM workspace_exports WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
+          await client.query(`DELETE FROM workspace_invites WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
+          await client.query(`DELETE FROM workspace_import_jobs WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
+          await client.query(`DELETE FROM workspace_onboarding_steps WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
           await client.query(`DELETE FROM slash_commands WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM moderation_actions WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM email_domain_rules WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM moderation_actions WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
+          await client.query(`DELETE FROM email_domain_rules WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
           await client.query(`DELETE FROM invite_allowlist WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM incoming_webhooks WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM channel_categories WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM incoming_webhooks WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
+          await client.query(`DELETE FROM channel_categories WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
           await client.query(`DELETE FROM roles WHERE workspace_id = $1`, [workspaceId]);
           await client.query(`DELETE FROM member_roles WHERE workspace_id = $1`, [workspaceId]);
           await client.query(`DELETE FROM role_requests WHERE workspace_id = $1`, [workspaceId]);
           await client.query(`DELETE FROM saved_messages WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM message_reminders WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM scheduled_messages WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM channel_permission_overwrites WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM message_reminders WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
+          await client.query(`DELETE FROM scheduled_messages WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
+          await client.query(`DELETE FROM channel_permission_overwrites WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
           await client.query(`DELETE FROM channel_canvases WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM channel_notification_preferences WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(
+            `DELETE FROM channel_notification_preferences WHERE workspace_id = $1`,
+            [workspaceId],
+          );
           await client.query(`DELETE FROM channels WHERE workspace_id = $1`, [workspaceId]);
-          await client.query(`DELETE FROM workspace_members WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM workspace_members WHERE workspace_id = $1`, [
+            workspaceId,
+          ]);
           await client.query(`DELETE FROM workspaces WHERE id = $1`, [workspaceId]);
         },
       );
@@ -1553,7 +1585,8 @@ export const workspaceRoutes: FastifyPluginAsync<{
     {
       ...openApiDoc({
         tags: ["Workspaces"],
-        summary: "Update workspace member role - superadmin can promote/demote, admin can only promote member→admin",
+        summary:
+          "Update workspace member role - superadmin can promote/demote, admin can only promote member→admin",
         bearerAuth: true,
         params: workspaceUserParamSchema,
         body: updateMemberRoleSchema,

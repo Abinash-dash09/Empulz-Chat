@@ -1096,8 +1096,8 @@ export function WorkspaceSettingsView() {
                       Delete workspace
                     </div>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Permanently delete {activeWorkspace.name} and all of its data. Only superadmins
-                      can do this.
+                      Permanently delete {activeWorkspace.name} and all of its data. Only
+                      superadmins can do this.
                     </p>
                   </div>
                   <Button
@@ -1105,7 +1105,9 @@ export function WorkspaceSettingsView() {
                     size="sm"
                     onClick={async () => {
                       if (!workspaceId) return;
-                      if (!window.confirm(`Delete workspace "${activeWorkspace.name}" permanently?`))
+                      if (
+                        !window.confirm(`Delete workspace "${activeWorkspace.name}" permanently?`)
+                      )
                         return;
                       try {
                         await deleteWorkspace(workspaceId);
