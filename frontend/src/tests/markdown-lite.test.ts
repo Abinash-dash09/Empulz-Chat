@@ -102,4 +102,38 @@ describe("markdown-lite AST parser and renderer", () => {
     expect(pills[1]?.textContent).toBe("@here");
     expect(pills[2]?.textContent).toBe("@everyone");
   });
+
+  it("renders bullet lists, ordered lists, headings, and underline formatting", () => {
+    const body = [
+      "# Main Heading",
+      "## Sub Heading",
+      "### Small Heading",
+      "Text with <u>underlined</u> and ~struck~ words.",
+      "- First bullet",
+      "- Second bullet",
+      "1. First step",
+      "2. Second step",
+    ].join("\n");
+
+    const { container } = render(React.createElement(FormattedBody, { body }));
+    expect(container.querySelector("h1")?.textContent).toBe("Main Heading");
+    expect(container.querySelector("h2")?.textContent).toBe("Sub Heading");
+    expect(container.querySelector("h3")?.textContent).toBe("Small Heading");
+    expect(container.querySelector("span.underline")?.textContent).toBe("underlined");
+    expect(container.querySelector("del")?.textContent).toBe("struck");
+
+    const ul = container.querySelector("ul");
+    expect(ul).not.toBeNull();
+    expect(ul?.className).toContain("list-disc");
+    const ulItems = ul?.querySelectorAll("li");
+    expect(ulItems).toHaveLength(2);
+    expect(ulItems?.[0]?.textContent).toBe("First bullet");
+    expect(ulItems?.[1]?.textContent).toBe("Second bullet");
+
+    const ol = container.querySelector("ol");
+    expect(ol).not.toBeNull();
+    expect(ol?.className).toContain("list-decimal");
+    const olItems = ol?.querySelectorAll("li");
+    expect(olItems).toHaveLength(2);
+  });
 });

@@ -1,0 +1,958 @@
+/* ============================================================================
+   Empulz Chat — Glassmorphism Login Styles (matches Figma node 10:2)
+   ============================================================================ */
+
+.login-page {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background-image: linear-gradient(
+    150.642deg,
+    rgb(255, 248, 240) 14.286%,
+    rgb(255, 233, 214) 50%,
+    rgb(255, 200, 154) 85.714%
+  );
+}
+
+.login-bg-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.login-bg-waves {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  max-width: none;
+}
+
+.login-stage {
+  position: relative;
+  width: calc(1920 * var(--u));
+  height: calc(1080 * var(--u));
+  flex-shrink: 0;
+  z-index: 1;
+}
+
+/* ── Floating Gradient Orbs ───────────────────────────────────────────────── */
+.login-orb {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.login-orb--amber {
+  left: calc(1642.11 * var(--u));
+  top: calc(68.9 * var(--u));
+  width: calc(241.148 * var(--u));
+  height: calc(241.148 * var(--u));
+}
+
+.login-orb--amber img {
+  position: absolute;
+  inset: -17.14% -28.57% -40% -28.57%;
+  width: 157.14%;
+  height: 157.14%;
+  max-width: none;
+}
+
+.login-orb--violet {
+  left: calc(1062.2 * var(--u));
+  top: calc(608.61 * var(--u));
+  width: calc(195.215 * var(--u));
+  height: calc(195.215 * var(--u));
+}
+
+.login-orb--violet img {
+  position: absolute;
+  inset: -21.18% -35.29% -49.41% -35.29%;
+  width: 170.58%;
+  height: 170.59%;
+  max-width: none;
+}
+
+.login-orb--coral {
+  left: calc(1104.69 * var(--u));
+  top: calc(172.25 * var(--u));
+  width: calc(110.239 * var(--u));
+  height: calc(110.239 * var(--u));
+}
+
+.login-orb--coral img {
+  position: absolute;
+  inset: -37.5% -62.5% -87.5% -62.5%;
+  width: 225%;
+  height: 225%;
+  max-width: none;
+}
+
+.login-orb--pink {
+  left: calc(1774.16 * var(--u));
+  top: calc(700.48 * var(--u));
+  width: calc(91.866 * var(--u));
+  height: calc(91.866 * var(--u));
+}
+
+.login-orb--pink img {
+  position: absolute;
+  inset: -45% -75% -105% -75%;
+  width: 250%;
+  height: 250%;
+  max-width: none;
+}
+
+/* Transparent wrappers on desktop so desktop layout stays 100% identical */
+.login-topbar,
+.login-hero-scene {
+  display: contents;
+}
+
+.login-home-btn {
+  display: none;
+}
+
+/* ── Top-left Brand Header ────────────────────────────────────────────────── */
+.login-brand-btn {
+  position: absolute;
+  left: calc(126.32 * var(--u));
+  top: calc(35.6 * var(--u));
+  width: calc(249.187 * var(--u));
+  height: calc(75.789 * var(--u));
+  z-index: 20;
+}
+
+.login-brand-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.login-brand-divider {
+  position: absolute;
+  left: calc(396.17 * var(--u));
+  top: calc(51.67 * var(--u));
+  width: calc(1.148 * var(--u));
+  height: calc(43.636 * var(--u));
+  background: rgba(26, 15, 10, 0.2);
+  z-index: 20;
+}
+
+.login-chat-icon {
+  position: absolute;
+  left: calc(419.14 * var(--u));
+  top: calc(50.53 * var(--u));
+  width: calc(45.933 * var(--u));
+  height: calc(45.933 * var(--u));
+  z-index: 20;
+}
+
+.login-chat-icon img {
+  position: absolute;
+  inset: 9.2%;
+  width: 81.6%;
+  height: 81.6%;
+  max-width: none;
+}
+
+.login-chat-text {
+  position: absolute;
+  left: calc(477.7 * var(--u));
+  top: calc(59.14 * var(--u));
+  font-weight: 600;
+  font-size: calc(22.278 * var(--u));
+  color: var(--color-ink);
+  white-space: nowrap;
+  z-index: 20;
+}
+
+/* ── Left Hero Text ───────────────────────────────────────────────────────── */
+.login-heading-1 {
+  position: absolute;
+  margin: 0;
+  left: calc(126.32 * var(--u));
+  top: calc(160.77 * var(--u));
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: calc(66.603 * var(--u));
+  line-height: normal;
+  color: #140c08;
+  white-space: nowrap;
+  z-index: 10;
+}
+
+.login-heading-2 {
+  position: absolute;
+  margin: 0;
+  left: calc(126.32 * var(--u));
+  top: calc(245.74 * var(--u));
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-style: italic;
+  font-size: calc(59.713 * var(--u));
+  line-height: normal;
+  color: #ff5a00;
+  white-space: nowrap;
+  z-index: 10;
+}
+
+.login-subtitle {
+  position: absolute;
+  margin: 0;
+  left: calc(129.76 * var(--u));
+  top: calc(344.5 * var(--u));
+  font-weight: 400;
+  font-size: calc(22.967 * var(--u));
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+  z-index: 10;
+}
+
+/* ── Characters Illustration ──────────────────────────────────────────────── */
+.login-characters {
+  position: absolute;
+  left: calc(126.32 * var(--u));
+  top: calc(447.85 * var(--u));
+  width: calc(813.014 * var(--u));
+  height: calc(457.998 * var(--u));
+  z-index: 6;
+  pointer-events: none;
+}
+
+.login-characters-masked {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+  mask-position: calc(-13.55 * var(--u)) calc(-27.1 * var(--u));
+  -webkit-mask-position: calc(-13.55 * var(--u)) calc(-27.1 * var(--u));
+  mask-size: calc(840.115 * var(--u)) calc(528.459 * var(--u));
+  -webkit-mask-size: calc(840.115 * var(--u)) calc(528.459 * var(--u));
+}
+
+.login-laptop-mark {
+  position: absolute;
+  left: calc(371.28 * var(--u));
+  top: calc(299.46 * var(--u));
+  width: calc(67.751 * var(--u));
+  height: calc(56.911 * var(--u));
+  overflow: hidden;
+  backdrop-filter: blur(calc(13.144 * var(--u)));
+  -webkit-backdrop-filter: blur(calc(13.144 * var(--u)));
+}
+
+.login-laptop-mark img {
+  position: absolute;
+  left: 0;
+  top: -0.42%;
+  width: 100%;
+  height: 118.69%;
+  max-width: none;
+}
+
+/* ── Glass Login Card ─────────────────────────────────────────────────────── */
+.login-card-anchor {
+  position: absolute;
+  left: calc(1159.81 * var(--u));
+  top: calc(120.57 * var(--u));
+  width: calc(574.163 * var(--u));
+  perspective: 1200px;
+  z-index: 15;
+}
+
+.login-card {
+  position: relative;
+  width: 100%;
+  padding: calc(48.23 * var(--u)) calc(50.526 * var(--u));
+  border-radius: calc(36.746 * var(--u));
+  border: calc(1.722 * var(--u)) solid #ffffff;
+  backdrop-filter: blur(calc(25.263 * var(--u)));
+  -webkit-backdrop-filter: blur(calc(25.263 * var(--u)));
+  background-image: linear-gradient(
+    133.7deg,
+    rgba(255, 255, 255, 0.7) 14.286%,
+    rgba(255, 255, 255, 0.46) 85.714%
+  );
+  box-shadow: 0 calc(32.153 * var(--u)) calc(80.383 * var(--u)) rgba(90, 29, 0, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: calc(20.67 * var(--u));
+  overflow: hidden;
+}
+
+/* Specular glass sheen following cursor */
+.login-card-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.3s ease;
+}
+
+.login-card > *:not(.login-card-sheen) {
+  position: relative;
+  z-index: 1;
+}
+
+.login-card-brand {
+  display: flex;
+  align-items: center;
+  gap: calc(16.077 * var(--u));
+}
+
+.login-card-mark {
+  width: calc(40.019 * var(--u));
+  height: calc(47.828 * var(--u));
+  object-fit: cover;
+  transform: rotate(0.7deg);
+}
+
+.login-card-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: calc(32.153 * var(--u));
+  color: #140c08;
+  white-space: nowrap;
+}
+
+.login-card-subtitle {
+  margin: 0;
+  font-weight: 400;
+  font-size: calc(17.225 * var(--u));
+  color: var(--color-ink-muted);
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(9.187 * var(--u));
+  width: 100%;
+}
+
+.login-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+  font-size: calc(14.928 * var(--u));
+}
+
+.login-label {
+  color: var(--color-ink-espresso);
+}
+
+.login-forgot-btn {
+  font-weight: 600;
+  font-size: calc(14.928 * var(--u));
+  color: var(--color-orange-link);
+  transition: opacity 0.16s ease;
+}
+
+.login-forgot-btn:hover {
+  opacity: 0.8;
+  text-decoration: underline;
+}
+
+.login-input-wrap {
+  width: 100%;
+  height: calc(57.416 * var(--u));
+  border-radius: calc(16.077 * var(--u));
+  background: rgba(255, 255, 255, 0.6);
+  border: calc(1.148 * var(--u)) solid #ffffff;
+  padding: 0 calc(18.373 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.login-input-wrap:focus-within {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(255, 122, 0, 0.7);
+  box-shadow: 0 0 0 calc(4 * var(--u)) rgba(255, 122, 0, 0.14);
+}
+
+.login-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-size: calc(17.225 * var(--u));
+  color: var(--color-ink-espresso);
+}
+
+.login-input::placeholder {
+  color: var(--color-placeholder);
+}
+
+.login-eye-btn {
+  width: calc(26 * var(--u));
+  height: calc(26 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+
+.login-eye-btn:hover {
+  opacity: 1;
+  transform: scale(1.1);
+}
+
+.login-eye-btn img {
+  width: calc(22.967 * var(--u));
+  height: calc(22.967 * var(--u));
+  display: block;
+}
+
+.login-error {
+  margin: calc(-10 * var(--u)) 0 0;
+  font-size: calc(13.5 * var(--u));
+  font-weight: 500;
+  color: #b42318;
+}
+
+.login-submit-btn {
+  width: 100%;
+  height: calc(59.713 * var(--u));
+  border-radius: calc(29.856 * var(--u));
+  background: linear-gradient(90deg, #ff8a00 0%, #ff4d00 100%);
+  box-shadow: 0 calc(11.483 * var(--u)) calc(27.56 * var(--u)) rgba(255, 90, 0, 0.4);
+  font-weight: 600;
+  font-size: calc(18.373 * var(--u));
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(10 * var(--u));
+  white-space: nowrap;
+  overflow: hidden;
+  position: relative;
+}
+
+.login-submit-btn:disabled {
+  opacity: 0.8;
+}
+
+.login-passkey-btn {
+  width: 100%;
+  height: calc(59.713 * var(--u));
+  border-radius: calc(29.856 * var(--u));
+  background: rgba(255, 255, 255, 0.4);
+  border: calc(1.148 * var(--u)) solid #ffffff;
+  font-weight: 600;
+  font-size: calc(17.225 * var(--u));
+  color: var(--color-ink-espresso);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(11.483 * var(--u));
+  white-space: nowrap;
+  transition:
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.login-passkey-btn:hover {
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 calc(8 * var(--u)) calc(20 * var(--u)) rgba(90, 29, 0, 0.1);
+}
+
+.login-passkey-btn img {
+  width: calc(22.967 * var(--u));
+  height: calc(22.967 * var(--u));
+  display: block;
+}
+
+.login-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(6.89 * var(--u));
+  font-size: calc(16.077 * var(--u));
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+.login-switch-btn {
+  font-weight: 600;
+  font-size: calc(16.077 * var(--u));
+  color: var(--color-orange-link);
+}
+
+.login-switch-btn:hover {
+  text-decoration: underline;
+}
+
+/* ── Glass Footer Pill ────────────────────────────────────────────────────── */
+.login-footer {
+  position: absolute;
+  left: calc(1058.18 * var(--u));
+  top: calc(947.37 * var(--u));
+  padding: calc(13.78 * var(--u)) calc(27.56 * var(--u));
+  border-radius: calc(34.45 * var(--u));
+  border: calc(1.722 * var(--u)) solid #ffffff;
+  backdrop-filter: blur(calc(25.263 * var(--u)));
+  -webkit-backdrop-filter: blur(calc(25.263 * var(--u)));
+  background-image: linear-gradient(
+    175.18deg,
+    rgba(255, 255, 255, 0.86) 14.286%,
+    rgba(255, 255, 255, 0.62) 85.714%
+  );
+  box-shadow: 0 calc(32.153 * var(--u)) calc(80.383 * var(--u)) rgba(90, 29, 0, 0.22);
+  display: flex;
+  align-items: center;
+  gap: calc(25.263 * var(--u));
+  font-size: calc(14.928 * var(--u));
+  color: var(--color-ink-espresso);
+  white-space: nowrap;
+  z-index: 15;
+}
+
+.login-preview-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6.89 * var(--u));
+  padding: calc(6.89 * var(--u)) calc(13.78 * var(--u));
+  border-radius: calc(11.483 * var(--u));
+  background: rgba(255, 255, 255, 0.55);
+  border: calc(1.148 * var(--u)) solid #ffffff;
+  font-weight: 600;
+  font-size: calc(14.928 * var(--u));
+  color: var(--color-ink-espresso);
+  transition:
+    background-color 0.18s ease,
+    transform 0.18s ease;
+}
+
+.login-preview-pill:hover {
+  background: rgba(255, 255, 255, 0.9);
+  transform: translateY(-1px);
+}
+
+.login-preview-pill img {
+  width: calc(18.373 * var(--u));
+  height: calc(18.373 * var(--u));
+  display: block;
+}
+
+.login-footer-link {
+  font-size: calc(14.928 * var(--u));
+  color: var(--color-ink-espresso);
+  transition: color 0.16s ease;
+}
+
+.login-footer-link:hover {
+  color: var(--color-orange-link);
+}
+
+/* Spinner */
+.login-spinner {
+  width: calc(18 * var(--u));
+  height: calc(18 * var(--u));
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  animation: empulz-spin 0.7s linear infinite;
+}
+
+@keyframes empulz-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Mobile Responsive Layout (< 960px) ───────────────────────────────────── */
+@media (max-width: 960px) {
+  .login-page {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    align-items: flex-start;
+    background: #fff8f0;
+  }
+
+  /* Custom mobile login background matching reference */
+  .login-bg-layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: linear-gradient(180deg, #fffaf4 0%, #fff0e0 44%, #ffe3c7 100%);
+  }
+
+  .login-bg-waves {
+    display: none;
+  }
+
+  /* Top-left tiny orange corner triangle */
+  .login-bg-layer::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 48px;
+    height: 44px;
+    background: linear-gradient(135deg, #ff8a1f 0%, #ff6300 100%);
+    clip-path: polygon(0 0, 100% 0, 0 100%);
+  }
+
+  .login-bg-layer::after {
+    content: none;
+  }
+
+  .login-stage {
+    --u: 0.92px;
+    width: 100%;
+    max-width: 520px;
+    height: auto;
+    margin: 0 auto;
+    padding: 18px 20px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    position: relative;
+  }
+
+  /* Show amber orb floating top-right behind "Your team is waiting." */
+  .login-orb--violet,
+  .login-orb--coral,
+  .login-orb--pink {
+    display: none;
+  }
+
+  .login-orb--amber {
+    display: block;
+    left: auto;
+    right: -28px;
+    top: 42px;
+    width: 96px;
+    height: 96px;
+    opacity: 0.92;
+    z-index: 2;
+  }
+
+  /* Top header with logo & ← Home pill */
+  .login-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    position: relative;
+    z-index: 20;
+    margin-bottom: 12px;
+  }
+
+  .login-brand-btn {
+    position: relative;
+    left: auto;
+    top: auto;
+    width: 136px;
+    height: 42px;
+  }
+
+  .login-brand-divider,
+  .login-chat-icon,
+  .login-chat-text {
+    display: none;
+  }
+
+  .login-home-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 18px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(255, 255, 255, 1);
+    box-shadow: 0 8px 20px rgba(178, 74, 0, 0.14);
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--color-ink-espresso);
+    white-space: nowrap;
+  }
+
+  .login-heading-1,
+  .login-heading-2,
+  .login-subtitle {
+    position: relative;
+    left: auto;
+    top: auto;
+    white-space: normal;
+    z-index: 10;
+  }
+
+  .login-heading-1 {
+    font-size: clamp(32px, 8.5vw, 42px);
+    line-height: 1.08;
+  }
+
+  .login-heading-2 {
+    font-size: clamp(29px, 7.6vw, 38px);
+    line-height: 1.12;
+    margin-top: -6px;
+  }
+
+  .login-subtitle {
+    font-size: 14.5px;
+    line-height: 1.45;
+    margin-top: -2px;
+    color: #3a2a20;
+  }
+
+  /* Characters + Floating Bubbles scene sitting atop the rounded orange sheet */
+  .login-hero-scene {
+    display: block;
+    position: relative;
+    width: 100%;
+    aspect-ratio: 390 / 235;
+    margin: 4px auto -28px;
+    z-index: 8;
+  }
+
+  .login-characters {
+    display: block;
+    position: absolute;
+    top: auto;
+    left: 2%;
+    right: 2%;
+    bottom: 0;
+    width: 96%;
+    height: auto;
+    aspect-ratio: 689 / 388;
+    z-index: 2;
+  }
+
+  .login-characters-masked {
+    mask-image: radial-gradient(
+      ellipse 52% 52% at 50% 54%,
+      #000000 62%,
+      rgba(0, 0, 0, 0.85) 78%,
+      transparent 100%
+    ) !important;
+    -webkit-mask-image: radial-gradient(
+      ellipse 52% 52% at 50% 54%,
+      #000000 62%,
+      rgba(0, 0, 0, 0.85) 78%,
+      transparent 100%
+    ) !important;
+    mask-size: 100% 100%;
+    -webkit-mask-size: 100% 100%;
+    mask-position: center;
+    -webkit-mask-position: center;
+  }
+
+  .login-laptop-mark {
+    left: 45.67%;
+    top: 65.38%;
+    width: 8.33%;
+    height: 12.43%;
+  }
+
+  .login-hero-scene .bubble-anchor {
+    display: block;
+    z-index: 10;
+  }
+
+  .login-hero-scene .bubble-anchor--team {
+    left: 3% !important;
+    top: 4% !important;
+  }
+
+  .login-hero-scene .bubble-anchor--sync {
+    left: 69% !important;
+    top: 0% !important;
+  }
+
+  .login-hero-scene .bubble-anchor--chart {
+    left: 85% !important;
+    top: 34% !important;
+  }
+
+  .login-hero-scene .bubble-pill--purple {
+    width: 74px;
+    height: 32px;
+    border-radius: 10px;
+  }
+
+  .login-hero-scene .bubble-pill--orange {
+    width: 94px;
+    height: 32px;
+    border-radius: 10px;
+  }
+
+  .login-hero-scene .bubble-label--purple,
+  .login-hero-scene .bubble-label--orange {
+    font-size: 14px;
+  }
+
+  .login-hero-scene .bubble-tail {
+    top: 29px;
+    width: 12px;
+    height: 10px;
+  }
+
+  .login-hero-scene .bubble-tail--purple {
+    left: 20px;
+  }
+
+  .login-hero-scene .bubble-tail--orange {
+    left: 32px;
+  }
+
+  .login-hero-scene .bubble-chart-img-wrap {
+    width: 40px;
+    height: 36px;
+  }
+
+  /* Orange rounded wave sheet wrapping the Glass Login Card */
+  .login-card-anchor {
+    position: relative;
+    left: auto;
+    top: auto;
+    width: 100%;
+    max-width: 480px;
+    margin: 0 auto;
+    padding-top: 46px;
+    z-index: 12;
+  }
+
+  .login-card-anchor::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -20px;
+    right: -20px;
+    bottom: -140px;
+    border-radius: 38px 38px 0 0;
+    background: linear-gradient(168deg, #ff993b 0%, #ff6300 40%, #b83700 84%, #6a1d00 100%);
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .login-card {
+    position: relative;
+    z-index: 1;
+    transform: none !important;
+    padding: 26px 22px;
+    border-radius: 28px;
+    gap: 16px;
+    background-image: linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.8) 0%,
+      rgba(255, 255, 255, 0.56) 100%
+    );
+    box-shadow: 0 24px 52px rgba(90, 29, 0, 0.25);
+  }
+
+  .login-card-title {
+    font-size: 26px;
+  }
+
+  .login-card-mark {
+    width: 34px;
+    height: 40px;
+  }
+
+  .login-card-subtitle {
+    font-size: 15px;
+    margin-top: -6px;
+  }
+
+  .login-field {
+    gap: 7px;
+  }
+
+  .login-label-row,
+  .login-forgot-btn {
+    font-size: 13.5px;
+  }
+
+  .login-input-wrap {
+    height: 50px;
+    border-radius: 14px;
+    padding: 0 15px;
+  }
+
+  .login-input {
+    font-size: 15.5px;
+  }
+
+  .login-eye-btn {
+    width: 24px;
+    height: 24px;
+  }
+
+  .login-eye-btn img {
+    width: 20px;
+    height: 20px;
+  }
+
+  .login-submit-btn {
+    height: 52px;
+    border-radius: 999px;
+    font-size: 16.5px;
+  }
+
+  .login-passkey-btn {
+    height: 52px;
+    border-radius: 999px;
+    font-size: 15.5px;
+  }
+
+  .login-passkey-btn img {
+    width: 20px;
+    height: 20px;
+  }
+
+  .login-switch-row,
+  .login-switch-btn {
+    font-size: 14px;
+  }
+
+  .login-footer {
+    position: relative;
+    left: auto;
+    top: auto;
+    width: 100%;
+    margin-top: 14px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px 16px;
+    padding: 12px 16px;
+    border-radius: 22px;
+    font-size: 12.5px;
+    z-index: 15;
+  }
+
+  .login-preview-pill,
+  .login-footer-link {
+    font-size: 12.5px;
+  }
+}

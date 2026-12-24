@@ -9,7 +9,7 @@ export function loadEnvIfPresent() {
   if (process.env.EMPULZ_SKIP_DOTENV === "1") return;
   if (process.env.DATABASE_MIGRATION_URL && process.env.DATABASE_URL) return;
   let curr = process.cwd();
-  while (curr !== "/") {
+  while (curr !== path.dirname(curr)) {
     const candidate = path.join(curr, ".env");
     if (fs.existsSync(candidate)) {
       try {

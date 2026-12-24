@@ -54,7 +54,9 @@ export function AuthBrandHeader({ subtitle, title = BRAND_NAME, badge }: AuthBra
         </div>
         <div className="text-left">
           <div className="flex items-center gap-2">
-            <h1 className="font-display text-2xl font-medium tracking-tight text-text">{title}</h1>
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-text">
+              {title}
+            </h1>
             {badge && (
               <span className="px-2 py-0.5 rounded bg-[var(--accent-primary-soft)] border border-primary/25 text-[10.5px] font-medium text-primary">
                 {badge}

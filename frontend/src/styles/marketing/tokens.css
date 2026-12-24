@@ -1,0 +1,77 @@
+﻿/* Scoped tokens for Empulz Chat marketing Landing & Sign In pages */
+.landing-page,
+.login-page {
+  --font-display: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --u: min(calc(100vw / 1920), calc(100vh / 1080));
+  --u: min(calc(100vw / 1920), calc(100dvh / 1080));
+  --color-ink-dark: #120d0c;
+  --color-ink: #141010;
+  --color-ink-soft: #1b1411;
+  --color-ink-warm: #1f1714;
+  --color-ink-espresso: #2b1b12;
+  --color-ink-muted: #3a2a20;
+  --color-placeholder: #6b574b;
+  --color-orange-start: #ff7a00;
+  --color-orange-amber: #ff8a00;
+  --color-orange-end: #ff4d00;
+  --color-orange-deep: #f94a00;
+  --color-orange-link: #d94800;
+  --color-orange-glow: #ff5a00;
+  --color-purple: #7b3fe4;
+  --color-peach-badge: #ffd9b0;
+  --color-divider-warm: #d9a87c;
+  --color-divider-feature: #e9b98f;
+  font-family: var(--font-body);
+  color: var(--color-ink);
+}
+
+.landing-page button,
+.login-page button {
+  cursor: pointer;
+}
+
+.landing-page img,
+.login-page img {
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.empulz-marketing-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 22px;
+  border-radius: 999px;
+  background: rgba(24, 15, 11, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 138, 43, 0.45);
+  color: #fff6ec;
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: 0 14px 36px rgba(58, 16, 0, 0.28);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.empulz-marketing-toast-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ff9a00, #ff4d00);
+  box-shadow: 0 0 10px rgba(255, 106, 0, 0.8);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-page *,
+  .login-page * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -103,7 +103,7 @@ export function ResetPasswordView() {
               <CheckCircle2 className="h-7 w-7 text-forest" />
             </div>
             <div className="space-y-1">
-              <h2 className="font-display text-lg font-medium text-text">Password updated</h2>
+              <h2 className="font-display text-lg font-semibold text-text">Password updated</h2>
               <p className="text-sm text-[var(--text-secondary)]">
                 Your password has been reset. Please log in with your new password.
               </p>

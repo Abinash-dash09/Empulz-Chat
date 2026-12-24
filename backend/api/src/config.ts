@@ -11,7 +11,7 @@ const GOOGLE_OAUTH_ENV_KEYS = [
 
 function findEnvFile(): string | null {
   let curr = process.cwd();
-  while (curr !== "/") {
+  while (curr !== path.dirname(curr)) {
     const candidate = path.join(curr, ".env");
     if (fs.existsSync(candidate)) {
       return candidate;

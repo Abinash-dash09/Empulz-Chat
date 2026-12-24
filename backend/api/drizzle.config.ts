@@ -4,7 +4,7 @@ import { defineConfig } from "drizzle-kit";
 
 if (!process.env.DATABASE_MIGRATION_URL) {
   let curr = process.cwd();
-  while (curr !== "/") {
+  while (curr !== path.dirname(curr)) {
     const candidate = path.join(curr, ".env");
     if (fs.existsSync(candidate)) {
       try {

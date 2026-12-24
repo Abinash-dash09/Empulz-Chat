@@ -29,7 +29,7 @@ export function StatusView() {
       <div className="relative z-10 p-6 max-w-4xl mx-auto w-full">
         <div className="flex items-center justify-between mb-8">
           <div>
-            <h1 className="font-display text-2xl font-medium tracking-tight text-text">
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-text">
               System Status
             </h1>
             <p className="text-sm text-muted">
@@ -65,7 +65,9 @@ export function StatusView() {
           >
             <div className="flex items-center gap-3 text-danger mb-2">
               <XCircle className="h-5 w-5 shrink-0" />
-              <h2 className="font-display font-medium text-base">Service Connectivity Degraded</h2>
+              <h2 className="font-display font-semibold text-base">
+                Service Connectivity Degraded
+              </h2>
             </div>
             <p className="text-sm text-muted">
               {error || "One or more required services are unreachable."}

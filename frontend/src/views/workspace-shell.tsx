@@ -347,7 +347,7 @@ export function WorkspaceShell() {
   return (
     <div
       data-mobile-overlay-open={isOverlayOpen ? "true" : "false"}
-      className={`flex flex-1 flex-col overflow-hidden min-h-0 bg-[var(--bg-canvas)] text-[var(--text-primary)] ${
+      className={`flex flex-1 flex-col overflow-hidden min-h-0 text-[var(--text-primary)] ${
         isOverlayOpen ? "max-lg:overflow-hidden" : ""
       }`}
     >
@@ -431,7 +431,7 @@ export function WorkspaceShell() {
         </button>
       </div>
 
-      <div className="flex flex-1 overflow-hidden min-h-0 relative">
+      <div className="flex flex-1 overflow-hidden min-h-0 relative sm:gap-2.5 sm:p-2.5">
         {/* Zone 1: Workspace Rail (64px on tablet & laptop) */}
         <div className="hidden sm:flex h-full shrink-0">
           <WorkspaceRail workspaces={workspaces} activeWorkspaceId={workspaceId} />
@@ -472,11 +472,11 @@ export function WorkspaceShell() {
         </div>
 
         {/* Zone 3: Main Viewport */}
-        <div className="paper-canvas flex-1 flex min-w-0 h-full relative overflow-hidden">
+        <div className="glass-panel max-sm:border-0 sm:rounded-[20px] flex-1 flex min-w-0 h-full relative overflow-hidden">
           {mainNavFilter === "unreads" ? (
             <main
               id="main-content"
-              className="flex-1 min-w-0 lg:min-w-[480px] h-full flex flex-col bg-[var(--bg-canvas)] overflow-y-auto p-4 sm:p-6 space-y-4"
+              className="flex-1 min-w-0 lg:min-w-[480px] h-full flex flex-col overflow-y-auto p-4 sm:p-6 space-y-4"
             >
               <div className="flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -491,7 +491,7 @@ export function WorkspaceShell() {
                   </button>
                   <Inbox className="h-5 w-5 text-primary shrink-0" />
                   <div>
-                    <h1 className="font-display text-lg font-medium text-text">
+                    <h1 className="font-display text-lg font-semibold text-text">
                       Aggregated Unreads Stream
                     </h1>
                     <p className="text-[12.5px] text-muted">
@@ -601,7 +601,7 @@ export function WorkspaceShell() {
           ) : mainNavFilter === "mentions" ? (
             <main
               id="main-content"
-              className="flex-1 min-w-0 lg:min-w-[480px] h-full flex flex-col bg-[var(--bg-canvas)] overflow-y-auto p-4 sm:p-6 space-y-4"
+              className="flex-1 min-w-0 lg:min-w-[480px] h-full flex flex-col overflow-y-auto p-4 sm:p-6 space-y-4"
             >
               <div className="flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -616,7 +616,7 @@ export function WorkspaceShell() {
                   </button>
                   <AtSign className="h-5 w-5 text-warning shrink-0" />
                   <div>
-                    <h1 className="font-display text-lg font-medium text-text">
+                    <h1 className="font-display text-lg font-semibold text-text">
                       Mentions &amp; Reactions Activity
                     </h1>
                     <p className="text-[12.5px] text-muted">
@@ -763,7 +763,7 @@ export function WorkspaceShell() {
               <div className="h-12 w-12 rounded-[var(--radius-control)] bg-surface border border-[var(--border-hairline)] flex items-center justify-center text-primary">
                 <Hash className="h-6 w-6" />
               </div>
-              <h1 className="font-display text-lg font-medium text-text">
+              <h1 className="font-display text-lg font-semibold text-text">
                 No channels yet, create one
               </h1>
               <p className="text-sm text-[var(--text-muted)] max-w-sm">
@@ -799,7 +799,7 @@ export function WorkspaceShell() {
               }}
               className="fixed inset-0 z-30 bg-black/50 lg:hidden cursor-pointer"
             />
-            <div className="fixed inset-x-0 bottom-0 max-h-[82vh] rounded-t-[var(--radius-modal)] sm:left-auto sm:w-[396px] z-40 responsive-drawer-transition lg:static lg:z-auto lg:w-[396px] lg:max-h-none lg:rounded-none shrink-0 h-full bg-surface flex flex-col overflow-hidden [&>aside]:w-full [&>aside]:flex-1 [&>aside]:h-full pt-[var(--safe-top)] pb-[var(--safe-bottom)] lg:pt-0 lg:pb-0">
+            <div className="fixed inset-x-0 bottom-0 max-h-[82vh] rounded-t-[var(--radius-modal)] sm:left-auto sm:w-[396px] z-40 responsive-drawer-transition lg:static lg:z-auto lg:w-[396px] lg:max-h-none lg:rounded-[20px] shrink-0 h-full bg-surface glass-drawer flex flex-col overflow-hidden [&>aside]:w-full [&>aside]:flex-1 [&>aside]:h-full pt-[var(--safe-top)] pb-[var(--safe-bottom)] lg:pt-0 lg:pb-0">
               {drawerOpen && (
                 <ChannelMembersDrawer
                   workspaceId={workspaceId}

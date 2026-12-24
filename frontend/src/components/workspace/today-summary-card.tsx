@@ -10,7 +10,6 @@ import {
   ChevronUp,
   Circle,
   ExternalLink,
-  Pin,
   Video,
   VolumeX,
   X,
@@ -256,16 +255,16 @@ export function TodaySummaryCard({
   return (
     <section
       aria-label={`Today in #${channelName}`}
-      className="max-w-[760px] mx-auto w-full px-3 sm:px-5 pt-3 shrink-0"
+      className="max-w-[792px] mx-auto w-full px-2.5 sm:px-4 pt-3 shrink-0"
     >
       {!expanded ? (
-        <div className="flex items-center justify-between gap-3 px-4 py-2 rounded-full bg-surface border border-[var(--border-hairline)] shadow-[var(--shadow-sm)]">
+        <div className="flex items-center justify-between gap-3 px-4 py-2 glass-card rounded-full shadow-[var(--shadow-sm)]">
           <button
             type="button"
             onClick={() => toggleExpanded(true)}
             className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] hover:text-text truncate text-left cursor-pointer min-w-0 flex-1"
           >
-            <span className="font-display italic font-semibold text-primary text-[14px] shrink-0">
+            <span className="font-display italic font-bold text-primary text-[14px] shrink-0">
               Today
             </span>
             <span className="text-muted">·</span>
@@ -292,13 +291,13 @@ export function TodaySummaryCard({
           </button>
         </div>
       ) : (
-        <div className="bg-surface border border-[var(--border-hairline)] rounded-[var(--radius-card)] shadow-[var(--shadow-md)] p-4">
+        <div className="glass-card rounded-[var(--radius-card)] shadow-[var(--shadow-md)] p-4">
           <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[var(--border-hairline)]">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="font-display italic font-semibold text-[16px] text-text truncate">
+              <span className="font-display italic font-bold text-[16px] text-text truncate">
                 Today in #{channelName}
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[12px] bg-subtle text-[var(--text-secondary)] shrink-0">
+              <span className="glass-chip px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold shrink-0">
                 {visibleCount} {visibleCount === 1 ? "highlight" : "highlights"}
               </span>
             </div>
@@ -308,22 +307,20 @@ export function TodaySummaryCard({
                 onClick={togglePinned}
                 aria-pressed={pinned}
                 title="Pin Today card open"
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-row)] text-[12px] transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-row)] text-[12px] font-semibold transition-colors cursor-pointer ${
                   pinned
-                    ? "bg-[var(--accent-primary-soft)] text-primary font-medium"
+                    ? "bg-[var(--accent-primary-soft)] text-primary"
                     : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
                 }`}
               >
-                <Pin className="w-3.5 h-3.5" />
                 <span>Pinned</span>
               </button>
               <button
                 type="button"
                 onClick={() => toggleExpanded(false)}
                 title="Collapse to single pill"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-row)] text-[12px] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-row)] text-[12px] font-semibold text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
               >
-                <ChevronUp className="w-3.5 h-3.5" />
                 <span>Collapse</span>
               </button>
             </div>
@@ -338,7 +335,7 @@ export function TodaySummaryCard({
               <div
                 data-testid="upcoming-meeting-banner"
                 data-state={meetingState}
-                className={`p-3 rounded-[var(--radius-control)] bg-subtle/80 border border-[var(--border-hairline)] flex flex-col justify-between gap-2.5 ${
+                className={`p-3 rounded-[var(--radius-control)] glass-card flex flex-col justify-between gap-2.5 ${
                   activeMeeting.status === "ended" ? "is-ending" : ""
                 }`}
               >
@@ -454,7 +451,7 @@ export function TodaySummaryCard({
             )}
 
             {showBrief && brief && (
-              <div className="p-3 rounded-[var(--radius-control)] bg-subtle/80 border border-[var(--border-hairline)] flex flex-col justify-between gap-2">
+              <div className="p-3 rounded-[var(--radius-control)] glass-card flex flex-col justify-between gap-2">
                 <div>
                   <div className="flex items-center justify-between text-[12px] text-muted mb-1">
                     <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
@@ -471,7 +468,7 @@ export function TodaySummaryCard({
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  <div className="font-display font-medium text-[15px] text-text">
+                  <div className="font-display font-semibold text-[15px] text-text">
                     #{channelName}
                   </div>
                   <p className="text-[12.5px] text-[var(--text-secondary)] mt-0.5 leading-snug whitespace-pre-wrap break-words line-clamp-3">
@@ -485,19 +482,19 @@ export function TodaySummaryCard({
             {showOnboarding && onboardingData && (
               <div
                 data-testid="onboarding-checklist-card"
-                className="p-3 rounded-[var(--radius-control)] bg-subtle/80 border border-[var(--border-hairline)] flex flex-col justify-between gap-2"
+                className="p-3 rounded-[var(--radius-control)] glass-card flex flex-col justify-between gap-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-[12px] font-medium text-[var(--text-secondary)] mb-0.5">
                       Workspace setup
                     </div>
-                    <div className="font-medium text-[14px] text-text">
+                    <div className="font-semibold text-[14.5px] text-text">
                       {onboardingCompleted} of {onboardingTotal} complete
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <div className="relative w-10 h-10 flex items-center justify-center">
+                    <div className="relative w-10 h-10 rounded-full bg-[var(--glass-chip)] flex items-center justify-center">
                       <svg className="w-10 h-10 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
                         <circle
                           cx="18"
@@ -512,14 +509,14 @@ export function TodaySummaryCard({
                           cy="18"
                           r={ringRadius}
                           fill="none"
-                          stroke="var(--accent-secondary)"
+                          stroke="var(--accent-primary)"
                           strokeWidth="3.2"
                           strokeLinecap="round"
                           strokeDasharray={ringCircumference}
                           strokeDashoffset={ringDashoffset}
                         />
                       </svg>
-                      <span className="absolute text-[11px] font-medium text-text tabular-nums">
+                      <span className="absolute text-[11px] font-semibold text-text tabular-nums">
                         {onboardingPercent}%
                       </span>
                     </div>
@@ -534,7 +531,7 @@ export function TodaySummaryCard({
                     </button>
                   </div>
                 </div>
-                <div className="space-y-1 text-[12.5px]">
+                <div className="space-y-1.5 text-[13px]">
                   {onboardingData.steps.map((step) => (
                     <button
                       key={step.stepKey}
@@ -542,15 +539,13 @@ export function TodaySummaryCard({
                       onClick={() => void handleStepAction(step)}
                       disabled={completeMutation.isPending}
                       className={`w-full flex items-center gap-2 text-left py-0.5 rounded transition-colors cursor-pointer ${
-                        step.completed
-                          ? "text-muted line-through"
-                          : "text-text hover:text-primary font-medium"
+                        step.completed ? "text-muted line-through" : "text-text hover:text-primary"
                       }`}
                     >
                       {step.completed ? (
                         <CheckCircle2 className="w-3.5 h-3.5 text-forest shrink-0" />
                       ) : (
-                        <Circle className="w-3.5 h-3.5 text-muted shrink-0" />
+                        <Circle className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
                       )}
                       <span className="truncate">{step.title}</span>
                     </button>

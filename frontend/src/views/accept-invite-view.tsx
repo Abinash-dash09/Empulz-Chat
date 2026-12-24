@@ -78,7 +78,7 @@ export function AcceptInviteView() {
             <div className="mx-auto h-12 w-12 rounded-[var(--radius-card)] bg-[var(--status-danger-soft)] border border-danger/30 text-danger flex items-center justify-center">
               <UserPlus className="h-6 w-6" aria-hidden="true" />
             </div>
-            <h1 className="font-display text-xl font-medium text-text">Invitation unavailable</h1>
+            <h1 className="font-display text-xl font-semibold text-text">Invitation unavailable</h1>
             <p role="alert" className="text-sm text-danger">
               This invitation link is invalid, expired, or has already been accepted.
             </p>
@@ -98,7 +98,7 @@ export function AcceptInviteView() {
               <p className="text-[11px] uppercase tracking-wider font-semibold text-primary">
                 Workspace Invitation
               </p>
-              <h1 className="font-display text-xl font-medium text-text">
+              <h1 className="font-display text-xl font-semibold text-text">
                 Join {inviteQuery.data.workspace.name} as {inviteQuery.data.role}
               </h1>
               <p className="text-sm text-[var(--text-secondary)]">

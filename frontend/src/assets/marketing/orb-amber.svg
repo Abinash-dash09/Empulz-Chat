@@ -1,0 +1,20 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="378.947" height="378.947" viewBox="0 0 378.947 378.947" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Orb amber" filter="url(#filter0_d_0_20)">
+<circle cx="189.474" cy="161.914" r="120.574" fill="url(#paint0_linear_0_20)"/>
+</g>
+<defs>
+<filter id="filter0_d_0_20" x="0" y="0" width="378.947" height="378.947" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="27.5598"/>
+<feGaussianBlur stdDeviation="34.4498"/>
+<feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 0.415686 0 0 0 0 0 0 0 0 0.35 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_20"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_20" result="shape"/>
+</filter>
+<linearGradient id="paint0_linear_0_20" x1="103.349" y1="75.7895" x2="275.598" y2="248.038" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FFE08A"/>
+<stop offset="1" stop-color="#FF6A00"/>
+</linearGradient>
+</defs>
+</svg>

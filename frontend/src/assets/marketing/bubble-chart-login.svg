@@ -1,0 +1,20 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="99.9043" height="107.943" viewBox="0 0 99.9043 107.943" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Bubble / Chart" filter="url(#filter0_d_0_12)">
+<rect x="18.3732" y="9.1866" width="63.1579" height="57.4163" rx="13.7799" fill="#7B3FE4"/>
+<path id="Polygon" d="M41.3399 80.3828L32.3896 68.3254H50.2903L41.3399 80.3828Z" fill="#7B3FE4"/>
+<rect id="Shape" x="33.3015" y="40.1914" width="6.88995" height="10.3349" rx="2.29665" fill="white"/>
+<rect id="Shape_2" x="44.7847" y="31.0048" width="6.88995" height="19.5215" rx="2.29665" fill="white"/>
+<rect id="Shape_3" x="56.268" y="22.9665" width="6.88995" height="27.5598" rx="2.29665" fill="white"/>
+</g>
+<defs>
+<filter id="filter0_d_0_12" x="0" y="0" width="99.9043" height="107.943" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="9.1866"/>
+<feGaussianBlur stdDeviation="9.1866"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.352941 0 0 0 0 0.117647 0 0 0 0 0 0 0 0 0.2 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_12"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_12" result="shape"/>
+</filter>
+</defs>
+</svg>

@@ -148,6 +148,12 @@ function renderInline(
             {renderInline(node.children, currentUserId, key, onMentionClick, highlightKeywords)}
           </em>
         );
+      case "underline":
+        return (
+          <span key={key} className="underline underline-offset-2">
+            {renderInline(node.children, currentUserId, key, onMentionClick, highlightKeywords)}
+          </span>
+        );
       case "strike":
         return (
           <del key={key} className="line-through opacity-75">
@@ -219,6 +225,58 @@ function renderBlock(
         >
           {renderInline(block.inlines, currentUserId, keyPrefix, onMentionClick, highlightKeywords)}
         </p>
+      );
+    case "heading": {
+      const headingClass =
+        block.level === 1
+          ? "text-[18px] font-bold leading-snug text-[var(--text-primary)]"
+          : block.level === 2
+            ? "text-[16px] font-bold leading-snug text-[var(--text-primary)]"
+            : "text-[14.5px] font-semibold leading-snug text-[var(--text-primary)]";
+      const Tag = block.level === 1 ? "h1" : block.level === 2 ? "h2" : "h3";
+      return (
+        <Tag key={keyPrefix} className={headingClass}>
+          {renderInline(block.inlines, currentUserId, keyPrefix, onMentionClick, highlightKeywords)}
+        </Tag>
+      );
+    }
+    case "bullet_list":
+      return (
+        <ul
+          key={keyPrefix}
+          className="list-disc pl-5 my-1 space-y-0.5 text-[14px] leading-[1.48] text-[var(--text-primary)]"
+        >
+          {block.items.map((itemInlines, idx) => (
+            <li key={`${keyPrefix}-li-${idx}`} className="break-words">
+              {renderInline(
+                itemInlines,
+                currentUserId,
+                `${keyPrefix}-li-${idx}`,
+                onMentionClick,
+                highlightKeywords,
+              )}
+            </li>
+          ))}
+        </ul>
+      );
+    case "ordered_list":
+      return (
+        <ol
+          key={keyPrefix}
+          className="list-decimal pl-5 my-1 space-y-0.5 text-[14px] leading-[1.48] text-[var(--text-primary)]"
+        >
+          {block.items.map((itemInlines, idx) => (
+            <li key={`${keyPrefix}-li-${idx}`} className="break-words">
+              {renderInline(
+                itemInlines,
+                currentUserId,
+                `${keyPrefix}-li-${idx}`,
+                onMentionClick,
+                highlightKeywords,
+              )}
+            </li>
+          ))}
+        </ol>
       );
     case "code_block":
       return <FencedCodeBlock key={keyPrefix} language={block.language} code={block.code} />;

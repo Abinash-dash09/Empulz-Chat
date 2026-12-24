@@ -189,7 +189,11 @@ describe("TipTap MessageComposer", () => {
       />,
     );
 
-    const privacyBtn = screen.getByRole("button", { name: "Secret and ephemeral message options" });
+    const plusBtn = screen.getByTestId("attachment-button");
+    fireEvent.click(plusBtn);
+    const privacyBtn = screen.getByRole("menuitem", {
+      name: "Secret and ephemeral message options",
+    });
     expect(privacyBtn).toHaveAttribute("aria-expanded", "false");
     expect(
       screen.queryByRole("dialog", { name: "Secret and ephemeral message options" }),
@@ -197,7 +201,6 @@ describe("TipTap MessageComposer", () => {
 
     // Open popover on click
     fireEvent.click(privacyBtn);
-    expect(privacyBtn).toHaveAttribute("aria-expanded", "true");
     expect(
       screen.getByRole("dialog", { name: "Secret and ephemeral message options" }),
     ).toBeInTheDocument();
@@ -205,18 +208,17 @@ describe("TipTap MessageComposer", () => {
 
     // Close on Escape
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(privacyBtn).toHaveAttribute("aria-expanded", "false");
     expect(
       screen.queryByRole("dialog", { name: "Secret and ephemeral message options" }),
     ).toBeNull();
 
     // Re-open and close on outside click
-    fireEvent.click(privacyBtn);
+    fireEvent.click(plusBtn);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Secret and ephemeral message options" }));
     expect(
       screen.getByRole("dialog", { name: "Secret and ephemeral message options" }),
     ).toBeInTheDocument();
     fireEvent.mouseDown(document.body);
-    expect(privacyBtn).toHaveAttribute("aria-expanded", "false");
     expect(
       screen.queryByRole("dialog", { name: "Secret and ephemeral message options" }),
     ).toBeNull();
@@ -258,5 +260,66 @@ describe("TipTap MessageComposer", () => {
     fireEvent.mouseDown(document.body);
     expect(scheduleBtn).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: "Schedule message" })).toBeNull();
+  });
+
+  it("g) toggles Aa formatting toolbar and renders Bold, Italic, Underline, and Aa text style", () => {
+    render(
+      <MessageComposer
+        workspaceId="ws-1"
+        channelName="general"
+        isArchived={false}
+        isMember={true}
+        isJoining={false}
+        members={members}
+        typingNames={[]}
+        onJoinChannel={async () => {}}
+        onSendMessage={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("toolbar", { name: "Formatting toolbar" })).toBeNull();
+    const aaBtn = screen.getByRole("button", { name: "Toggle formatting toolbar" });
+    fireEvent.click(aaBtn);
+    expect(screen.getByRole("toolbar", { name: "Formatting toolbar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Bold" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Italic" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Underline" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Text style" })).toBeInTheDocument();
+  });
+
+  it("h) pre-fills formatting in edit mode and saves edited markdown", async () => {
+    const onSaveEdit = vi.fn();
+    const onCancelEdit = vi.fn();
+
+    render(
+      <MessageComposer
+        mode="edit"
+        workspaceId="ws-1"
+        channelName="message"
+        ariaLabel="Edit message"
+        initialBody={"**Bold** <u>Under</u>\n- Item A\n- Item B"}
+        onSaveEdit={onSaveEdit}
+        onCancelEdit={onCancelEdit}
+        isArchived={false}
+        isMember={true}
+        isJoining={false}
+        members={members}
+        typingNames={[]}
+        onJoinChannel={async () => {}}
+        onSendMessage={vi.fn()}
+      />,
+    );
+
+    const textbox = screen.getByRole("textbox", { name: "Edit message" });
+    await waitFor(() => {
+      expect(textbox.querySelector("strong")?.textContent).toBe("Bold");
+      expect(textbox.querySelector("u")?.textContent).toBe("Under");
+      expect(textbox.querySelectorAll("ul li")).toHaveLength(2);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSaveEdit).toHaveBeenCalledTimes(1);
+    expect(onSaveEdit.mock.calls[0]![0]).toContain("- Item A");
+    expect(onSaveEdit.mock.calls[0]![0]).toContain("- Item B");
   });
 });

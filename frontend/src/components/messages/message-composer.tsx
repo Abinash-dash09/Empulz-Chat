@@ -4,6 +4,9 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import Mention from "@tiptap/extension-mention";
+import { TextSelection } from "@tiptap/pm/state";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { AnimatePresence, motion } from "motion/react";
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
   MAX_ATTACHMENT_SIZE_BYTES,
@@ -17,22 +20,19 @@ import {
 import {
   AlertCircle,
   Archive,
-  ArrowUp,
-  AtSign,
   BarChart3,
-  Bold,
   Check,
   ChevronDown,
   Clock,
-  Code,
   FileText,
-  Italic,
   List,
   Loader2,
   Lock,
   Paperclip,
+  Pencil,
+  Plus,
+  SendHorizontal,
   Smile,
-  Strikethrough,
   X,
 } from "lucide-react";
 import { Button } from "../ui/button";
@@ -69,6 +69,12 @@ interface MessageComposerProps {
   channelName: string;
   placeholder?: string;
   ariaLabel?: string;
+  mode?: "create" | "edit";
+  initialBody?: string;
+  initialAttachments?: AttachmentDto[];
+  isSavingEdit?: boolean;
+  onSaveEdit?: (body: string) => Promise<void> | void;
+  onCancelEdit?: () => void;
   isArchived: boolean;
   canUnarchive?: boolean;
   onUnarchive?: () => void;
@@ -305,12 +311,108 @@ const BUILTIN_SLASH_DEFAULTS: SlashCommandItemDto[] = [
   },
 ];
 
+function toggleBulletListSmart(ed: ReturnType<typeof useEditor>): void {
+  if (!ed) return;
+  const { state, view } = ed;
+  const { selection, schema } = state;
+
+  if (ed.isActive("bulletList")) {
+    ed.chain().focus().toggleBulletList().run();
+    return;
+  }
+
+  const { from, to } = selection;
+  const replacements: Array<{
+    pos: number;
+    end: number;
+    paragraphs: ProseMirrorNode[];
+  }> = [];
+
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (node.type.name === "paragraph" || node.type.name === "heading") {
+      let hasHardBreak = false;
+      node.forEach((child) => {
+        if (child.type.name === "hardBreak") {
+          hasHardBreak = true;
+        }
+      });
+
+      if (hasHardBreak) {
+        const segments: ProseMirrorNode[][] = [[]];
+        node.forEach((child) => {
+          if (child.type.name === "hardBreak") {
+            segments.push([]);
+          } else {
+            segments[segments.length - 1]!.push(child);
+          }
+        });
+        const paragraphType = schema.nodes.paragraph;
+        if (paragraphType) {
+          const paragraphs = segments.map((seg) => paragraphType.create(null, seg));
+          replacements.push({
+            pos,
+            end: pos + node.nodeSize,
+            paragraphs,
+          });
+        }
+      }
+      return false;
+    }
+    return true;
+  });
+
+  if (replacements.length > 0) {
+    const tr = state.tr;
+    let firstReplacedNewStart: number | null = null;
+    let lastReplacedNewEnd: number | null = null;
+
+    for (let i = replacements.length - 1; i >= 0; i -= 1) {
+      const rep = replacements[i]!;
+      const oldSize = rep.end - rep.pos;
+      const newSize = rep.paragraphs.reduce((sum, p) => sum + p.nodeSize, 0);
+      tr.replaceWith(rep.pos, rep.end, rep.paragraphs);
+      if (i === 0) {
+        firstReplacedNewStart = rep.pos + 1;
+      }
+      if (i === replacements.length - 1) {
+        lastReplacedNewEnd = rep.pos + newSize - 1;
+      } else if (lastReplacedNewEnd !== null) {
+        lastReplacedNewEnd += newSize - oldSize;
+      }
+    }
+
+    const firstRep = replacements[0]!;
+    const lastRep = replacements[replacements.length - 1]!;
+    const docSize = tr.doc.content.size;
+    const rawFrom =
+      from >= firstRep.pos && from <= firstRep.end && firstReplacedNewStart !== null
+        ? firstReplacedNewStart
+        : tr.mapping.map(from, -1);
+    const rawTo =
+      to >= lastRep.pos && to <= lastRep.end && lastReplacedNewEnd !== null
+        ? lastReplacedNewEnd
+        : tr.mapping.map(to, 1);
+    const safeFrom = Math.max(1, Math.min(rawFrom, docSize));
+    const safeTo = Math.max(safeFrom, Math.min(rawTo, docSize));
+    tr.setSelection(TextSelection.create(tr.doc, safeFrom, safeTo));
+    view.dispatch(tr);
+  }
+
+  ed.chain().focus().toggleBulletList().run();
+}
+
 export function MessageComposer({
   workspaceId = "",
   channelId,
   channelName,
   placeholder,
   ariaLabel,
+  mode = "create",
+  initialBody = "",
+  initialAttachments,
+  isSavingEdit = false,
+  onSaveEdit,
+  onCancelEdit,
   isArchived,
   canUnarchive = false,
   onUnarchive,
@@ -334,8 +436,22 @@ export function MessageComposer({
   onScheduleMessage,
 }: MessageComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const composerCardRef = useRef<HTMLDivElement | null>(null);
+  const plusMenuRef = useRef<HTMLDivElement | null>(null);
+  const plusButtonRef = useRef<HTMLButtonElement | null>(null);
+  const styleMenuRef = useRef<HTMLDivElement | null>(null);
   const previewUrlsRef = useRef<Set<string>>(new Set());
   const [prevRestoredId, setPrevRestoredId] = useState<number | null>(null);
+  const [formattingToolbarOpen, setFormattingToolbarOpen] = useState(false);
+  const [textStyleMenuOpen, setTextStyleMenuOpen] = useState(false);
+  const [popupStyleMenuOpen, setPopupStyleMenuOpen] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [selectionPopup, setSelectionPopup] = useState<{
+    open: boolean;
+    top: number;
+    left: number;
+  }>({ open: false, top: 0, left: 0 });
+  const [, setEditorSelectionTick] = useState(0);
   const [pollOpen, setPollOpen] = useState(false);
   const [pollQuestion, setPollQuestion] = useState("");
   const [pollOptions, setPollOptions] = useState(["", ""]);
@@ -348,8 +464,8 @@ export function MessageComposer({
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [scheduleDateTime, setScheduleDateTime] = useState("");
   const [scheduleSubmitting, setScheduleSubmitting] = useState(false);
-  const [body, setBody] = useState("");
-  const [cursorPos, setCursorPos] = useState(0);
+  const [body, setBody] = useState(initialBody);
+  const [cursorPos, setCursorPos] = useState(initialBody.length);
   const [mentionLookupDismissed, setMentionLookupDismissed] = useState(false);
   const [emojiLookupDismissed, setEmojiLookupDismissed] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -359,7 +475,17 @@ export function MessageComposer({
   const [pickedMentions, setPickedMentions] = useState<
     Array<{ userId: string; displayName: string }>
   >([]);
-  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachmentItem[]>([]);
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachmentItem[]>(() =>
+    (initialAttachments ?? []).map((att) => ({
+      localId: `initial-${att.id}`,
+      fileName: att.fileName,
+      fileSize: att.fileSize,
+      mimeType: att.mimeType,
+      status: "ready" as const,
+      progress: 100,
+      attachment: att,
+    })),
+  );
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
@@ -472,9 +598,20 @@ export function MessageComposer({
   });
 
   const editor = useEditor({
+    content: initialBody ? parseMarkdownToTipTapContent(initialBody) : undefined,
     extensions: [
       StarterKit.configure({
-        heading: false,
+        heading: {
+          levels: [1, 2, 3],
+          HTMLAttributes: {
+            class: "font-bold text-[var(--text-primary)] leading-snug",
+          },
+        },
+        underline: {
+          HTMLAttributes: {
+            class: "underline underline-offset-2",
+          },
+        },
         horizontalRule: false,
         codeBlock: {
           HTMLAttributes: {
@@ -495,12 +632,12 @@ export function MessageComposer({
         },
         bulletList: {
           HTMLAttributes: {
-            class: "list-disc pl-5 my-1",
+            class: "list-disc pl-5 my-1 space-y-0.5",
           },
         },
         orderedList: {
           HTMLAttributes: {
-            class: "list-decimal pl-5 my-1",
+            class: "list-decimal pl-5 my-1 space-y-0.5",
           },
         },
       }),
@@ -523,7 +660,7 @@ export function MessageComposer({
         "aria-label": ariaLabel ?? `Message #${channelName}`,
         "aria-multiline": "true",
         class:
-          "tiptap-composer-editor w-full max-h-36 overflow-y-auto bg-transparent px-1 py-1 text-[13.5px] text-[var(--text-primary)] focus:outline-none min-h-[24px] leading-relaxed",
+          "tiptap-composer-editor w-full max-h-48 overflow-y-auto bg-transparent px-1 py-1 text-[13.5px] text-[var(--text-primary)] focus:outline-none min-h-[28px] leading-relaxed",
       },
       handleKeyDown(view, event) {
         const st = keyHandlerStateRef.current;
@@ -670,6 +807,10 @@ export function MessageComposer({
         if (event.key === "Escape") {
           event.preventDefault();
           st.dismissPopups();
+          if (mode === "edit") {
+            onCancelEdit?.();
+            return true;
+          }
           (view.dom as HTMLElement).blur();
           return true;
         }
@@ -704,13 +845,43 @@ export function MessageComposer({
       setEmojiLookupDismissed(false);
       setSelectedIndex(0);
       setEmojiSelectedIndex(0);
-      if (md.trim().length > 0) {
+      setEditorSelectionTick((t) => t + 1);
+      if (md.trim().length > 0 && mode === "create") {
         onTypingActivity?.();
       }
     },
     onSelectionUpdate({ editor: ed }) {
       const beforeCursor = getEditorTextBeforeCursor(ed);
       setCursorPos(beforeCursor.length);
+      setEditorSelectionTick((t) => t + 1);
+
+      const { empty, from, to } = ed.state.selection;
+      if (empty) {
+        setSelectionPopup((prev) => (prev.open ? { ...prev, open: false } : prev));
+        setPopupStyleMenuOpen(false);
+        return;
+      }
+
+      let top = -46;
+      let left = 120;
+      try {
+        const card = composerCardRef.current;
+        const startCoords = ed.view.coordsAtPos(from);
+        const endCoords = ed.view.coordsAtPos(to);
+        if (card && (startCoords.top !== 0 || endCoords.bottom !== 0)) {
+          const cardRect = card.getBoundingClientRect();
+          const midX = (startCoords.left + endCoords.right) / 2 - cardRect.left;
+          const minTop = Math.min(startCoords.top, endCoords.top) - cardRect.top;
+          top = Math.max(-48, minTop - 46);
+          left = Math.max(12, Math.min(midX, Math.max(160, cardRect.width - 140)));
+        }
+      } catch {
+        // Fallback coordinates for non-layout test environments (e.g., jsdom)
+      }
+      setSelectionPopup({ open: true, top, left });
+    },
+    onTransaction() {
+      setEditorSelectionTick((t) => t + 1);
     },
   });
 
@@ -916,9 +1087,15 @@ export function MessageComposer({
       trimmed.length > MAX_MESSAGE_BODY_LENGTH ||
       hasUploadingAttachment ||
       cooldownSeconds > 0 ||
-      executingCommand
+      executingCommand ||
+      isSavingEdit
     )
       return;
+
+    if (mode === "edit") {
+      void onSaveEdit?.(trimmed);
+      return;
+    }
 
     if (trimmed.startsWith("/") && workspaceId && channelId) {
       const spaceIdx = trimmed.indexOf(" ");
@@ -1352,8 +1529,63 @@ export function MessageComposer({
     setEmojiPickerOpen(false);
   };
 
+  useEffect(() => {
+    if (!plusMenuOpen && !textStyleMenuOpen) return;
+    const handleMouseDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (
+        plusMenuOpen &&
+        !plusMenuRef.current?.contains(target) &&
+        !plusButtonRef.current?.contains(target)
+      ) {
+        setPlusMenuOpen(false);
+      }
+      if (textStyleMenuOpen && !styleMenuRef.current?.contains(target)) {
+        setTextStyleMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPlusMenuOpen(false);
+        setTextStyleMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleMouseDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleMouseDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [plusMenuOpen, textStyleMenuOpen]);
+
+  const applyHeadingStyle = (level: 0 | 1 | 2 | 3) => {
+    if (!editor) return;
+    if (level === 0) {
+      editor.chain().focus().setParagraph().run();
+    } else {
+      editor.chain().focus().setHeading({ level }).run();
+    }
+    setTextStyleMenuOpen(false);
+    setPopupStyleMenuOpen(false);
+  };
+
+  const activeHeadingLevel: 0 | 1 | 2 | 3 = editor?.isActive("heading", { level: 1 })
+    ? 1
+    : editor?.isActive("heading", { level: 2 })
+      ? 2
+      : editor?.isActive("heading", { level: 3 })
+        ? 3
+        : 0;
+
   return (
-    <div className="px-2.5 sm:px-4 pb-2 sm:pb-3 pt-1 bg-[var(--bg-canvas)] shrink-0 safe-area-bottom">
+    <div
+      className={
+        mode === "edit"
+          ? "w-full max-w-2xl py-1"
+          : "px-2.5 sm:px-4 pb-2 sm:pb-3 pt-1 shrink-0 safe-area-bottom"
+      }
+    >
       <div className="relative max-w-[760px] mx-auto w-full">
         {ephemeralResponse && (
           <div
@@ -1598,6 +1830,7 @@ export function MessageComposer({
 
         {/* Composer Container (with Drag & Drop Support) */}
         <div
+          ref={composerCardRef}
           onDragOver={(e) => {
             if (!workspaceId) return;
             e.preventDefault();
@@ -1613,105 +1846,141 @@ export function MessageComposer({
               handleFilesSelected(files);
             }
           }}
-          className={`rounded-[var(--radius-modal)] border bg-surface shadow-md transition-colors px-3.5 py-2.5 ${
+          className={`relative glass-card @container rounded-[20px] shadow-[var(--shadow-md)] transition px-3.5 py-2.5 ${
             isDragOver
               ? "border-primary ring-2 ring-focus-ring/25"
-              : "border-[var(--border-hairline)] focus-within:border-primary focus-within:ring-2 focus-within:ring-focus-ring/20"
+              : "focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-focus-ring/15"
           }`}
         >
-          {/* Formatting Toolbar */}
-          <div
-            aria-label="Formatting toolbar"
-            className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-[var(--border-hairline)]"
-          >
-            <div className="flex items-center gap-0.5">
-              <button
-                type="button"
-                aria-label="Bold"
-                title="Bold"
-                aria-pressed={Boolean(editor?.isActive("bold"))}
-                onClick={() => editor?.chain().focus().toggleBold().run()}
-                className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                  editor?.isActive("bold")
-                    ? "bg-[var(--accent-primary-soft)] text-primary"
-                    : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                }`}
+          {/* Animated Glassmorphism Selection Popup */}
+          <AnimatePresence>
+            {selectionPopup.open && editor && (
+              <motion.div
+                role="toolbar"
+                aria-label="Selection formatting popup"
+                data-testid="selection-formatting-popup"
+                initial={{ opacity: 0, scale: 0.92, y: 6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.92, y: 6 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                style={{
+                  top: `${selectionPopup.top}px`,
+                  left: `${selectionPopup.left}px`,
+                }}
+                onMouseDown={(e) => e.preventDefault()}
+                className="absolute -translate-x-1/2 z-40 flex items-center gap-0.5 rounded-xl border border-[var(--glass-edge)] bg-[var(--glass-card)]/85 backdrop-blur-xl px-1.5 py-1 shadow-[var(--shadow-md)]"
               >
-                <Bold className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Italic"
-                title="Italic"
-                aria-pressed={Boolean(editor?.isActive("italic"))}
-                onClick={() => editor?.chain().focus().toggleItalic().run()}
-                className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                  editor?.isActive("italic")
-                    ? "bg-[var(--accent-primary-soft)] text-primary"
-                    : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                }`}
-              >
-                <Italic className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Strikethrough"
-                title="Strikethrough"
-                aria-pressed={Boolean(editor?.isActive("strike"))}
-                onClick={() => editor?.chain().focus().toggleStrike().run()}
-                className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                  editor?.isActive("strike")
-                    ? "bg-[var(--accent-primary-soft)] text-primary"
-                    : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                }`}
-              >
-                <Strikethrough className="w-3.5 h-3.5" />
-              </button>
-              <div className="w-px h-4 bg-[var(--border-subtle)] mx-1" />
-              <button
-                type="button"
-                aria-label="Inline code"
-                title="Inline code"
-                aria-pressed={Boolean(editor?.isActive("code"))}
-                onClick={() => editor?.chain().focus().toggleCode().run()}
-                className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                  editor?.isActive("code")
-                    ? "bg-[var(--accent-primary-soft)] text-primary"
-                    : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                }`}
-              >
-                <Code className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Bulleted list"
-                title="Bulleted list"
-                aria-pressed={Boolean(editor?.isActive("bulletList"))}
-                onClick={() => editor?.chain().focus().toggleBulletList().run()}
-                className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                  editor?.isActive("bulletList")
-                    ? "bg-[var(--accent-primary-soft)] text-primary"
-                    : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                }`}
-              >
-                <List className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            {(isOneTimeView || ephemeralTtlSeconds) && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--status-warning-soft)] text-warning text-[11px] font-medium">
-                <Lock className="w-3 h-3" />
-                {isOneTimeView
-                  ? "One-Time Secret"
-                  : ephemeralTtlSeconds === 3600
-                    ? "1h TTL"
-                    : ephemeralTtlSeconds === 86400
-                      ? "24h TTL"
-                      : ephemeralTtlSeconds === 604800
-                        ? "7d TTL"
-                        : "Ephemeral"}
-              </span>
+                <button
+                  type="button"
+                  aria-label="Popup Bold"
+                  title="Bold"
+                  aria-pressed={editor.isActive("bold")}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => editor.chain().focus().toggleBold().run()}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12px] font-bold flex items-center justify-center transition-colors cursor-pointer ${
+                    editor.isActive("bold")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  aria-label="Popup Italic"
+                  title="Italic"
+                  aria-pressed={editor.isActive("italic")}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => editor.chain().focus().toggleItalic().run()}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                    editor.isActive("italic")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <span className="italic">I</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Popup Underline"
+                  title="Underline"
+                  aria-pressed={editor.isActive("underline")}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => editor.chain().focus().toggleUnderline().run()}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                    editor.isActive("underline")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <span className="underline">U</span>
+                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    aria-label="Popup Text style"
+                    title="Text style / size"
+                    aria-pressed={activeHeadingLevel !== 0}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setPopupStyleMenuOpen((o) => !o)}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg text-[12px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                      activeHeadingLevel !== 0 || popupStyleMenuOpen
+                        ? "bg-[var(--accent-primary-soft)] text-primary"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    Aa
+                  </button>
+                  {popupStyleMenuOpen && (
+                    <div
+                      onMouseDown={(e) => e.preventDefault()}
+                      className="absolute bottom-full left-0 mb-1.5 w-32 rounded-xl border border-[var(--glass-edge)] bg-[var(--bg-elevated)] shadow-lg p-1 z-50"
+                    >
+                      {(
+                        [
+                          { level: 0, label: "Normal" },
+                          { level: 1, label: "Large (H1)" },
+                          { level: 2, label: "Medium (H2)" },
+                          { level: 3, label: "Small (H3)" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.level}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => applyHeadingStyle(opt.level)}
+                          className={`w-full text-left px-2 py-1 rounded-lg text-xs cursor-pointer transition-colors ${
+                            activeHeadingLevel === opt.level
+                              ? "bg-[var(--accent-primary-soft)] text-primary font-semibold"
+                              : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="w-px h-4 bg-[var(--border-hairline)] mx-0.5" />
+                <button
+                  type="button"
+                  aria-label="Popup Bulleted list"
+                  title="Bulleted list"
+                  aria-pressed={editor.isActive("bulletList")}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => toggleBulletListSmart(editor)}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                    editor.isActive("bulletList")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <List className="h-3.5 w-3.5" />
+                </button>
+              </motion.div>
             )}
-          </div>
+          </AnimatePresence>
+
           {attachmentNotice && (
             <div className="mb-2 text-[11px] text-danger" role="status">
               {attachmentNotice}
@@ -1811,6 +2080,170 @@ export function MessageComposer({
           )}
 
           <EditorContent editor={editor} />
+
+          {/* Collapsible Formatting Toolbar (toggled by Aa) */}
+          {formattingToolbarOpen && (
+            <div
+              role="toolbar"
+              aria-label="Formatting toolbar"
+              className="flex flex-wrap items-center justify-between gap-2 pt-1.5 mt-1.5 border-t border-[var(--border-hairline)]"
+            >
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  aria-label="Bold"
+                  title="Bold"
+                  aria-pressed={Boolean(editor?.isActive("bold"))}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => editor?.chain().focus().toggleBold().run()}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-bold flex items-center justify-center transition-colors cursor-pointer ${
+                    editor?.isActive("bold")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  aria-label="Italic"
+                  title="Italic"
+                  aria-pressed={Boolean(editor?.isActive("italic"))}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => editor?.chain().focus().toggleItalic().run()}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                    editor?.isActive("italic")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <span className="italic">I</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Underline"
+                  title="Underline"
+                  aria-pressed={Boolean(editor?.isActive("underline"))}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => editor?.chain().focus().toggleUnderline().run()}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                    editor?.isActive("underline")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <span className="underline">U</span>
+                </button>
+                <div className="relative" ref={styleMenuRef}>
+                  <button
+                    type="button"
+                    aria-label="Text style"
+                    title="Text style / size"
+                    aria-expanded={textStyleMenuOpen}
+                    aria-pressed={activeHeadingLevel !== 0}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setTextStyleMenuOpen((o) => !o)}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                      activeHeadingLevel !== 0 || textStyleMenuOpen
+                        ? "bg-[var(--accent-primary-soft)] text-primary"
+                        : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    Aa
+                  </button>
+                  {textStyleMenuOpen && (
+                    <div
+                      onMouseDown={(e) => e.preventDefault()}
+                      className="absolute bottom-full left-0 mb-1.5 w-36 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-xl p-1 z-40"
+                    >
+                      {(
+                        [
+                          { level: 0, label: "Normal text" },
+                          { level: 1, label: "Large (H1)" },
+                          { level: 2, label: "Medium (H2)" },
+                          { level: 3, label: "Small (H3)" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.level}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => applyHeadingStyle(opt.level)}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                            activeHeadingLevel === opt.level
+                              ? "bg-[var(--accent-primary-soft)] text-primary font-semibold"
+                              : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="w-px h-4 bg-[var(--border-hairline)] mx-1" />
+                <button
+                  type="button"
+                  aria-label="Strikethrough"
+                  title="Strikethrough"
+                  aria-pressed={Boolean(editor?.isActive("strike"))}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => editor?.chain().focus().toggleStrike().run()}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                    editor?.isActive("strike")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <span className="line-through">S</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Inline code"
+                  title="Inline code"
+                  aria-pressed={Boolean(editor?.isActive("code"))}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => editor?.chain().focus().toggleCode().run()}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                    editor?.isActive("code")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  &lt;/&gt;
+                </button>
+                <button
+                  type="button"
+                  aria-label="Bulleted list"
+                  title="Bulleted list"
+                  aria-pressed={Boolean(editor?.isActive("bulletList"))}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => toggleBulletListSmart(editor)}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                    editor?.isActive("bulletList")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <List className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {(isOneTimeView || ephemeralTtlSeconds) && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--status-warning-soft)] text-warning text-[11px] font-medium">
+                  <Lock className="w-3 h-3" />
+                  {isOneTimeView
+                    ? "One-Time Secret"
+                    : ephemeralTtlSeconds === 3600
+                      ? "1h TTL"
+                      : ephemeralTtlSeconds === 86400
+                        ? "24h TTL"
+                        : ephemeralTtlSeconds === 604800
+                          ? "7d TTL"
+                          : "Ephemeral"}
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Composer Bottom Action Toolbar */}
           {pollOpen && onCreatePoll && (
@@ -1932,152 +2365,246 @@ export function MessageComposer({
             </div>
           )}
           <div className="flex items-center justify-between gap-2 pt-2 mt-1 flex-nowrap min-w-0">
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="relative flex items-center gap-1 shrink-0">
+              {/* + (Add files etc.) */}
               <button
+                ref={plusButtonRef}
                 type="button"
-                aria-label="Attach files"
-                title="Attach files (max 10MB, up to 5 files)"
+                aria-label="Add files and more"
+                aria-expanded={plusMenuOpen}
+                title="Add files, polls, mentions, or secret options"
                 data-testid="attachment-button"
-                disabled={!workspaceId || pendingAttachments.length >= MAX_ATTACHMENTS_PER_MESSAGE}
-                onClick={() => fileInputRef.current?.click()}
-                className="relative w-8 h-8 rounded-full bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-muted hover:text-text flex items-center justify-center transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                disabled={!workspaceId && mode !== "edit"}
+                onClick={() => {
+                  setEmojiPickerOpen(false);
+                  setGifPickerOpen(false);
+                  setPlusMenuOpen((o) => !o);
+                }}
+                className={`relative h-8 w-8 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
+                  plusMenuOpen
+                    ? "bg-subtle text-text"
+                    : "bg-[var(--bg-hover)] hover:bg-[var(--bg-active)] text-[var(--text-secondary)] hover:text-text"
+                }`}
               >
-                <Paperclip className="h-4 w-4" />
+                <Plus className="h-4 w-4" />
                 {pendingAttachments.length > 0 && (
                   <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-semibold leading-4 text-center tabular-nums">
                     {pendingAttachments.length}
                   </span>
                 )}
               </button>
+
+              {plusMenuOpen && (
+                <div
+                  ref={plusMenuRef}
+                  role="menu"
+                  aria-label="Add to message"
+                  className="absolute bottom-full left-0 mb-2 z-40 w-52 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-xl space-y-0.5 text-xs"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label="Attach files"
+                    disabled={
+                      !workspaceId || pendingAttachments.length >= MAX_ATTACHMENTS_PER_MESSAGE
+                    }
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-45 cursor-pointer"
+                  >
+                    <Paperclip className="h-3.5 w-3.5 text-primary" />
+                    <span>Upload files</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label="Mention someone"
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      triggerMentionAutocomplete();
+                    }}
+                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <span className="w-3.5 text-center font-mono font-bold text-primary">@</span>
+                    <span>Mention someone</span>
+                  </button>
+                  {workspaceId && mode === "create" && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-label="Insert GIF"
+                      onClick={() => {
+                        setPlusMenuOpen(false);
+                        setGifPickerOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <span className="w-3.5 text-center font-bold text-[10px] text-primary">
+                        GIF
+                      </span>
+                      <span>Insert GIF</span>
+                    </button>
+                  )}
+                  {onCreatePoll && mode === "create" && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-label="Create Poll"
+                      onClick={() => {
+                        setPlusMenuOpen(false);
+                        setPollOpen((o) => !o);
+                      }}
+                      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <BarChart3 className="h-3.5 w-3.5 text-primary" />
+                      <span>Create Poll</span>
+                    </button>
+                  )}
+                  {mode === "create" && (
+                    <button
+                      ref={privacyButtonRef}
+                      type="button"
+                      role="menuitem"
+                      aria-label="Secret and ephemeral message options"
+                      aria-expanded={privacyPopoverOpen}
+                      onClick={() => {
+                        setPlusMenuOpen(false);
+                        setPrivacyPopoverOpen((o) => !o);
+                      }}
+                      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <Lock className="h-3.5 w-3.5 text-primary" />
+                      <span>Secret &amp; Ephemeral</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Smiley (custom stickers and emoji) */}
               <button
                 type="button"
                 aria-label="Insert emoji"
                 aria-expanded={emojiPickerOpen}
-                title="Insert emoji"
+                title="Stickers and emoji"
                 onClick={() => {
+                  setPlusMenuOpen(false);
                   setGifPickerOpen(false);
                   setEmojiPickerOpen((o) => !o);
                 }}
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
+                className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
                   emojiPickerOpen
                     ? "bg-subtle text-text"
-                    : "bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-muted hover:text-text"
+                    : "bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-text"
                 }`}
               >
                 <Smile className="h-4 w-4" />
               </button>
-              {workspaceId && (
-                <button
-                  type="button"
-                  aria-label="Insert GIF"
-                  aria-expanded={gifPickerOpen}
-                  title="Insert GIF"
-                  onClick={() => {
-                    setEmojiPickerOpen(false);
-                    setGifPickerOpen((o) => !o);
-                  }}
-                  className={`px-2.5 h-8 rounded-full text-[12px] font-semibold flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
-                    gifPickerOpen
-                      ? "bg-subtle text-text"
-                      : "bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-muted hover:text-text"
-                  }`}
-                >
-                  GIF
-                </button>
-              )}
+
+              {/* Pencil icon */}
               <button
                 type="button"
-                aria-label="Mention someone"
-                title="Mention (@user, @channel, @here)"
-                onClick={triggerMentionAutocomplete}
-                className="w-8 h-8 rounded-full bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-muted hover:text-text flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
-              >
-                <AtSign className="h-4 w-4" />
-              </button>
-              {onCreatePoll && (
-                <button
-                  type="button"
-                  aria-label="Create Poll"
-                  aria-expanded={pollOpen}
-                  title="Create Poll"
-                  onClick={() => setPollOpen((o) => !o)}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
-                    pollOpen
-                      ? "bg-subtle text-text"
-                      : "bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-muted hover:text-text"
-                  }`}
-                >
-                  <BarChart3 className="h-4 w-4" />
-                </button>
-              )}
-              <button
-                ref={privacyButtonRef}
-                type="button"
-                aria-label="Secret and ephemeral message options"
-                aria-expanded={privacyPopoverOpen}
-                aria-haspopup="dialog"
-                title="Secret & Ephemeral Send"
-                onClick={() => setPrivacyPopoverOpen((o) => !o)}
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
-                  isOneTimeView || ephemeralTtlSeconds
+                aria-label="Toggle bullet list"
+                title="Bulleted list"
+                aria-pressed={Boolean(editor?.isActive("bulletList"))}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => toggleBulletListSmart(editor)}
+                className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
+                  editor?.isActive("bulletList")
                     ? "bg-[var(--accent-primary-soft)] text-primary"
-                    : privacyPopoverOpen
-                      ? "bg-subtle text-text"
-                      : "bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-muted hover:text-text"
+                    : "bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-text"
                 }`}
               >
-                <Lock className="h-4 w-4" />
+                <Pencil className="h-4 w-4" />
               </button>
-              <span className="hidden sm:inline-flex items-center gap-1 text-[12px] text-muted pl-1.5">
-                Type <kbd className="font-mono px-1 py-0.2 rounded bg-subtle text-[11px]">@</kbd> or{" "}
-                <kbd className="font-mono px-1 py-0.2 rounded bg-subtle text-[11px]">/</kbd>
-              </span>
+
+              {/* Divider */}
+              <div className="w-px h-4 bg-[var(--border-hairline)] mx-1 shrink-0" />
+
+              {/* Aa (show/hide formatting toolbar) */}
+              <button
+                type="button"
+                aria-label="Toggle formatting toolbar"
+                aria-expanded={formattingToolbarOpen}
+                title="Formatting options"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setFormattingToolbarOpen((o) => !o)}
+                className={`h-8 px-2 rounded-full text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
+                  formattingToolbarOpen
+                    ? "bg-[var(--accent-primary-soft)] text-primary"
+                    : "bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-text"
+                }`}
+              >
+                Aa
+              </button>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {cooldownSeconds > 0 ? (
+              {cooldownSeconds > 0 && mode === "create" && (
                 <span className="text-[11.5px] text-warning font-medium tabular-nums">
                   Slow mode: {cooldownSeconds}s
                 </span>
-              ) : (
-                <span className="hidden md:inline text-[12px] text-muted">
-                  <kbd className="font-sans">Enter</kbd> to send
-                </span>
               )}
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  aria-label="Send message"
-                  title="Send message"
-                  disabled={!canSend}
-                  onClick={handleSubmit}
-                  className="w-9 h-9 rounded-full bg-primary hover:bg-primary-hover text-primary-foreground shadow-sm flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 disabled:hover:bg-primary disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
-                >
-                  {hasUploadingAttachment ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <ArrowUp className="h-4 w-4" />
-                  )}
-                </button>
-                {onScheduleMessage && (
-                  <button
-                    ref={scheduleButtonRef}
+              {mode === "edit" ? (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button
                     type="button"
-                    aria-label="Send options"
-                    aria-expanded={scheduleMenuOpen}
-                    title="Schedule message"
-                    disabled={!canSend}
-                    onClick={() => setScheduleMenuOpen((o) => !o)}
-                    className={`w-7 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
-                      scheduleMenuOpen
-                        ? "bg-subtle text-text"
-                        : "bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-muted hover:text-text"
-                    }`}
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onCancelEdit?.()}
+                    className="h-8 px-3 text-xs"
                   >
-                    <ChevronDown className="h-3.5 w-3.5" />
+                    <X className="h-3.5 w-3.5 mr-1" />
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!canSend || isSavingEdit}
+                    onClick={handleSubmit}
+                    className="h-8 px-3.5 text-xs"
+                  >
+                    {isSavingEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
+                    Save
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Send message"
+                    title="Send message"
+                    disabled={!canSend}
+                    onClick={handleSubmit}
+                    className="h-8 w-8 rounded-full bg-primary text-primary-foreground shadow-sm flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                  >
+                    {hasUploadingAttachment ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <SendHorizontal className="h-4 w-4" />
+                    )}
                   </button>
-                )}
-              </div>
+                  {onScheduleMessage && (
+                    <button
+                      ref={scheduleButtonRef}
+                      type="button"
+                      aria-label="Send options"
+                      aria-expanded={scheduleMenuOpen}
+                      title="Schedule message"
+                      disabled={!canSend}
+                      onClick={() => setScheduleMenuOpen((o) => !o)}
+                      className={`w-7 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
+                        scheduleMenuOpen
+                          ? "bg-subtle text-text"
+                          : "bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-text"
+                      }`}
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -2152,38 +2679,40 @@ export function MessageComposer({
         </div>
 
         {/* Below-Card Typing Indicator, Character Count & Shift+Enter Hint */}
-        <div className="flex items-center justify-between gap-2 px-1.5 pt-1.5 min-h-[20px] text-[11.5px] text-muted">
-          <div aria-live="polite" className="flex items-center gap-2 min-w-0 truncate">
-            {typingSummary && (
-              <>
-                <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary typing-dot-1" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary typing-dot-2" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary typing-dot-3" />
+        {mode === "create" && (
+          <div className="flex items-center justify-between gap-2 px-1.5 pt-1.5 min-h-[20px] text-[11.5px] text-muted">
+            <div aria-live="polite" className="flex items-center gap-2 min-w-0 truncate">
+              {typingSummary && (
+                <>
+                  <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                    <span className="w-1.5 h-1.5 rounded-full bg-primary typing-dot-1" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-primary typing-dot-2" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-primary typing-dot-3" />
+                  </span>
+                  <span className="truncate">{typingSummary}</span>
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              {(trimmedLength > 0 || overLimit) && (
+                <span
+                  className={`tabular-nums ${
+                    overLimit
+                      ? "text-danger font-semibold"
+                      : body.length >= NEAR_LIMIT_THRESHOLD
+                        ? "text-warning font-medium"
+                        : "text-muted"
+                  }`}
+                >
+                  {trimmedLength.toLocaleString()} / {MAX_MESSAGE_BODY_LENGTH.toLocaleString()}
                 </span>
-                <span className="truncate">{typingSummary}</span>
-              </>
-            )}
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            {(trimmedLength > 0 || overLimit) && (
-              <span
-                className={`tabular-nums ${
-                  overLimit
-                    ? "text-danger font-semibold"
-                    : body.length >= NEAR_LIMIT_THRESHOLD
-                      ? "text-warning font-medium"
-                      : "text-muted"
-                }`}
-              >
-                {trimmedLength.toLocaleString()} / {MAX_MESSAGE_BODY_LENGTH.toLocaleString()}
+              )}
+              <span className="hidden sm:inline">
+                <kbd className="font-sans">Shift + Enter</kbd> for new line
               </span>
-            )}
-            <span className="hidden sm:inline">
-              <kbd className="font-sans">Shift + Enter</kbd> for new line
-            </span>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
