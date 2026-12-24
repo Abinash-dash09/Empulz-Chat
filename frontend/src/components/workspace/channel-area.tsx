@@ -6,8 +6,6 @@ import {
   ArchiveRestore,
   Bookmark,
   Check,
-  FileText,
-  Hash,
   Loader2,
   Lock,
   LogOut,
@@ -55,13 +53,8 @@ import {
   type ChannelMessageCache,
   type MessageDto,
 } from "../../lib/message-cache";
-import { discardOutboxItem, retryOutboxItem } from "../../lib/outbox";
-import {
-  flushAllHeldMessages,
-  holdMessageForUndo,
-  undoHeldMessage,
-  useUndoSendStore,
-} from "../../lib/undo-send";
+import { discardOutboxItem, enqueueOutboxMessage, retryOutboxItem } from "../../lib/outbox";
+import { flushAllHeldMessages, undoHeldMessage, useUndoSendStore } from "../../lib/undo-send";
 import {
   addReaction,
   cancelScheduledMessage,
@@ -240,7 +233,7 @@ export function ChannelArea({
     queryKey: workspaceKeys.savedMessages(workspaceId),
     queryFn: async () => {
       try {
-        return await listSavedMessages(workspaceId, null, 100);
+        return await listSavedMessages(workspaceId, null, 50);
       } catch {
         return { items: [], nextCursor: null };
       }
@@ -457,12 +450,6 @@ export function ChannelArea({
       ),
     [heldItems, workspaceId, channel.id],
   );
-  const draftRestoreSeqRef = useRef(0);
-  const [restoredDraft, setRestoredDraft] = useState<{
-    id: number;
-    body: string;
-    attachments?: CachedMessage["attachments"];
-  } | null>(null);
 
   useEffect(() => {
     const flushNow = () => {
@@ -489,7 +476,7 @@ export function ChannelArea({
     attachments?: CachedMessage["attachments"],
     options?: { ephemeralTtlSeconds?: 60 | 3600 | 86400 | 604800; isOneTimeView?: boolean },
   ) => {
-    holdMessageForUndo({
+    void enqueueOutboxMessage({
       workspaceId,
       channelId: channel.id,
       authorId: currentUserId,
@@ -500,14 +487,6 @@ export function ChannelArea({
       attachments,
       ...(options?.ephemeralTtlSeconds ? { ephemeralTtlSeconds: options.ephemeralTtlSeconds } : {}),
       ...(options?.isOneTimeView ? { isOneTimeView: true } : {}),
-      onRestoreDraft: (draft) => {
-        draftRestoreSeqRef.current += 1;
-        setRestoredDraft({
-          id: draftRestoreSeqRef.current,
-          body: draft.body,
-          attachments: draft.attachments,
-        });
-      },
     });
   };
 
@@ -750,7 +729,7 @@ export function ChannelArea({
   return (
     <main
       id="main-content"
-      className="flex-1 min-w-0 lg:min-w-[480px] h-full flex flex-col bg-[var(--bg-canvas)] relative"
+      className="flex-1 min-w-0 lg:min-w-[480px] h-full flex flex-col relative"
     >
       {isRestrictedMeetingRoute ? (
         <div className="flex-1 flex flex-col items-center justify-center p-6">
@@ -762,8 +741,8 @@ export function ChannelArea({
       ) : (
         <>
           {/* Channel Header (56px sticky bar) */}
-          <header className="min-h-[56px] border-b border-[var(--border-hairline)] bg-background/90 backdrop-blur-sm flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-1.5 shrink-0 sticky top-0 z-20">
-            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
+          <header className="group/header @container min-h-[68px] border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-1.5 shrink-0 sticky top-0 z-20">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 @max-[560px]:basis-full">
               {onToggleMobileSidebar && (
                 <button
                   type="button"
@@ -780,12 +759,12 @@ export function ChannelArea({
                 onClick={toggleSidebar}
                 aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
                 title={sidebarOpen ? "Collapse navigation sidebar" : "Expand navigation sidebar"}
-                className="hidden lg:inline-flex p-1.5 rounded-[var(--radius-row)] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+                className="absolute left-0.5 opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 hidden lg:inline-flex p-0.5 rounded-[var(--radius-row)] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
               >
                 {sidebarOpen ? (
-                  <PanelLeftClose className="h-4 w-4" />
+                  <PanelLeftClose className="h-3.5 w-3.5" />
                 ) : (
-                  <PanelLeftOpen className="h-4 w-4" />
+                  <PanelLeftOpen className="h-3.5 w-3.5" />
                 )}
               </button>
 
@@ -796,15 +775,20 @@ export function ChannelArea({
                   ) : channel.type === "private" ? (
                     <Lock className="h-4 w-4 text-warning shrink-0" aria-label="Private channel" />
                   ) : (
-                    <Hash className="h-4 w-4 text-primary shrink-0" />
+                    <span
+                      aria-hidden="true"
+                      className="font-display font-bold text-[20px] leading-none text-text"
+                    >
+                      #
+                    </span>
                   )}
 
-                  <h1 className="font-display font-semibold text-[20px] leading-none text-text shrink-0">
+                  <h1 className="font-display font-bold text-[20px] leading-tight text-text truncate">
                     {displayName}
                   </h1>
 
                   {!isDm && (
-                    <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-subtle text-[var(--text-secondary)] border border-[var(--border-hairline)] shrink-0">
+                    <span className="hidden sm:inline-flex items-center glass-chip px-2.5 py-0.5 ml-1.5 rounded-full text-[11.5px] font-semibold shrink-0">
                       {channel.type === "private" ? "Private" : "Public"}
                     </span>
                   )}
@@ -939,11 +923,14 @@ export function ChannelArea({
                   size="sm"
                   data-testid="channel-pins-button"
                   onClick={togglePins}
-                  className="gap-1.5 text-xs rounded-[var(--radius-control)]"
+                  className="gap-1.5 text-xs"
                   aria-label={pinsOpen ? "Close pinned messages" : "Pinned messages"}
                   aria-pressed={pinsOpen}
                 >
-                  <Pin className="h-3.5 w-3.5 text-muted" />
+                  <span className="@min-[640px]:hidden">
+                    <Pin className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="hidden @min-[640px]:inline">Pinned</span>
                   {pinnedCount > 0 && (
                     <span
                       data-testid="channel-pins-count"
@@ -960,27 +947,26 @@ export function ChannelArea({
                     size="sm"
                     data-testid="channel-canvas-button"
                     onClick={toggleCanvas}
-                    className="gap-1.5 text-xs rounded-[var(--radius-control)] hidden md:inline-flex"
+                    className="gap-1.5 text-xs hidden @min-[760px]:inline-flex"
                     aria-label={canvasOpen ? "Close canvas" : "Canvas"}
                     aria-pressed={canvasOpen}
                   >
-                    <FileText className="h-3.5 w-3.5 text-primary" />
                     <span>Canvas</span>
                   </Button>
                 )}
 
                 {!isDm && (
                   <Button
-                    variant="outline"
+                    variant="primary"
                     size="sm"
                     data-testid="channel-catch-me-up-button"
                     onClick={() => setCatchMeUpOpen(true)}
-                    className="gap-1.5 text-xs rounded-[var(--radius-control)] bg-forest-soft hover:opacity-90 border-forest/25 text-forest"
+                    className="gap-1.5 text-xs"
                     aria-label="Catch me up"
                     title="Summarize channel activity"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Catch me up</span>
+                    <Sparkles className="h-3.5 w-3.5 @min-[640px]:hidden" />
+                    <span className="hidden @min-[640px]:inline">Catch me up</span>
                   </Button>
                 )}
 
@@ -995,9 +981,9 @@ export function ChannelArea({
                   aria-label="Search messages (Cmd+Shift+F)"
                   title="Search messages (⌘⇧F)"
                 >
-                  <Search className="h-3.5 w-3.5" />
-                  <span className="hidden xl:inline text-muted">Search or jump…</span>
-                  <kbd className="font-mono text-[10.5px] px-1.5 py-0.2 rounded bg-subtle text-[var(--text-secondary)]">
+                  <Search className="h-3.5 w-3.5 @min-[900px]:hidden" />
+                  <span className="hidden @min-[900px]:inline">Search or jump…</span>
+                  <kbd className="hidden @min-[640px]:inline font-sans text-[11.5px] font-semibold">
                     ⌘⇧F
                   </kbd>
                 </Button>
@@ -1008,10 +994,8 @@ export function ChannelArea({
                   aria-label={drawerOpen ? "Close members drawer" : "Open members drawer"}
                   aria-pressed={drawerOpen}
                   title="View Channel Members"
-                  className={`inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border text-xs transition-colors cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                    drawerOpen
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-surface hover:bg-subtle border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-text"
+                  className={`inline-flex items-center gap-1.5 h-8 pl-1.5 pr-3 rounded-full border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                    drawerOpen ? "bg-primary text-primary-foreground border-primary" : "glass-chip"
                   }`}
                 >
                   {membersQuery.data && membersQuery.data.length > 0 ? (
@@ -1028,7 +1012,7 @@ export function ChannelArea({
                   ) : (
                     <Users className="h-3.5 w-3.5 text-primary" />
                   )}
-                  <span className="text-[12px] tabular-nums font-medium">{memberCount}</span>
+                  <span className="text-[12px] tabular-nums">{memberCount}</span>
                 </button>
 
                 <div className="relative">
@@ -1374,7 +1358,6 @@ export function ChannelArea({
                   sendRealtimeTyping(workspaceId, channel.id);
                 }}
                 onJoinChannel={handleJoinChannel}
-                restoredDraft={restoredDraft}
                 onSendMessage={handleSendMessage}
                 onCreatePoll={async (input) => {
                   const res = await createPoll(workspaceId, channel.id, input);

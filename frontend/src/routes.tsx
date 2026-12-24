@@ -1,20 +1,32 @@
 import React, { useEffect, useState } from "react";
-import { Outlet, Link, Navigate, useLocation, useNavigate, Routes, Route } from "react-router";
-import { LogOut, MailWarning, X } from "lucide-react";
+import {
+  Outlet,
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+  Routes,
+  Route,
+} from "react-router";
+import { LogOut, X } from "lucide-react";
 import { BRAND_NAME } from "@empulz/shared";
 import { ThemeToggle } from "./components/theme-toggle";
 import { SkipLink } from "./components/skip-link";
-import { ProtectedRoute, GuestRoute } from "./components/route-guards";
+import {
+  ProtectedRoute,
+  GuestRoute,
+  SplashScreen,
+  useGuestPageWaiting,
+} from "./components/route-guards";
 import { useAuthStore } from "./stores/auth";
 import { useUiStore } from "./stores/ui";
 import { requestEmailVerification } from "./lib/auth-api";
 import { formatAuthErrorMessage } from "./lib/error-formatter";
-import { clearLastWorkspaceId } from "./lib/workspace-api";
-import { clearAllMessageCaches } from "./lib/message-cache";
-import { queryClient } from "./lib/query-client";
-import { disconnectRealtime } from "./stores/realtime";
+import { signOut } from "./lib/sign-out";
 import { StatusView } from "./views/status-view";
 import { NotFoundView } from "./views/not-found-view";
+import { LandingView } from "./views/landing-view";
 import { LoginView } from "./views/login-view";
 import { SignupView } from "./views/signup-view";
 import { ForgotPasswordView } from "./views/forgot-password-view";
@@ -35,16 +47,41 @@ function SettingsRedirect() {
   return <Navigate to={`/settings/profile${location.search}`} replace />;
 }
 
+/**
+ * "/" is the public landing page. Opening it (typed address, bookmark, reload, back button)
+ * signs the user out. Links and redirects inside the app also use "/" to mean "my workspace",
+ * so those still go to the chat.
+ */
+function RootEntryView() {
+  const status = useAuthStore((s) => s.status);
+  const isWaiting = useGuestPageWaiting();
+  const wasOpened = useNavigationType() === "POP";
+  const mustSignOut = wasOpened && status === "authed";
+
+  useEffect(() => {
+    if (mustSignOut) void signOut();
+  }, [mustSignOut]);
+
+  if (wasOpened) {
+    return <LandingView />;
+  }
+  if (isWaiting) {
+    return <SplashScreen />;
+  }
+  if (status === "authed") {
+    return <RootRedirectView />;
+  }
+  return <LandingView />;
+}
+
 export function RootLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const status = useAuthStore((s) => s.status);
-  const logout = useAuthStore((s) => s.logout);
   const toast = useUiStore((s) => s.toast);
   const showToast = useUiStore((s) => s.showToast);
   const dismissToast = useUiStore((s) => s.dismissToast);
-  const clearPendingInviteToken = useUiStore((s) => s.clearPendingInviteToken);
   const [resendingVerification, setResendingVerification] = useState(false);
 
   const handleResendVerification = async () => {
@@ -68,13 +105,7 @@ export function RootLayout() {
   }, [toast, dismissToast]);
 
   const handleLogout = async () => {
-    disconnectRealtime();
-    await logout();
-    clearAllMessageCaches(queryClient);
-    clearPendingInviteToken();
-    clearLastWorkspaceId();
-    dismissToast();
-    queryClient.clear();
+    await signOut();
     navigate("/login");
   };
 
@@ -90,17 +121,17 @@ export function RootLayout() {
   const isWorkspaceRoute = location.pathname.startsWith("/w/");
 
   return (
-    <div className="flex flex-col h-dvh overflow-hidden overflow-x-hidden bg-background text-text safe-area-shell">
+    <div className="flex flex-col h-dvh overflow-hidden overflow-x-hidden text-text safe-area-shell">
       <SkipLink />
       {/* Top Application Bar (hidden on workspace routes so the 3-pane shell fills the viewport) */}
       {!isWorkspaceRoute && (
-        <header className="min-h-12 border-b border-border bg-surface px-2.5 sm:px-4 flex items-center justify-between gap-2 shrink-0">
+        <header className="min-h-12 border-b border-[var(--glass-edge)] bg-[var(--bg-sidebar)] px-2.5 sm:px-4 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <Link
               to="/"
               className="flex items-center gap-2 font-bold text-sm tracking-tight text-text hover:text-primary transition-colors focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:outline-none rounded shrink-0"
             >
-              <div className="h-6 w-6 rounded bg-primary text-primary-foreground flex items-center justify-center text-xs font-black">
+              <div className="brand-fill h-6 w-6 rounded-lg flex items-center justify-center text-xs font-black">
                 E
               </div>
               <span className="hidden sm:inline">{BRAND_NAME}</span>
@@ -188,15 +219,14 @@ export function RootLayout() {
         <div
           role="status"
           data-testid="unverified-email-banner"
-          className="border-b border-border bg-primary/10 px-4 py-2 text-xs text-text flex items-center justify-center gap-2 shrink-0"
+          className="bg-[var(--accent-primary-soft)] px-4 py-2 text-xs text-text flex flex-wrap items-center justify-center gap-x-1.5 shrink-0"
         >
-          <MailWarning className="h-3.5 w-3.5 text-primary shrink-0" />
           <span>Your email is unverified. Please check your inbox or</span>
           <button
             type="button"
             disabled={resendingVerification}
             onClick={() => void handleResendVerification()}
-            className="font-semibold text-primary underline hover:no-underline cursor-pointer disabled:opacity-60"
+            className="font-semibold text-primary hover:underline cursor-pointer disabled:opacity-60"
           >
             {resendingVerification ? "Sending..." : "Resend Verification Email"}
           </button>
@@ -214,6 +244,10 @@ export function RootLayout() {
 export function AppRoutes() {
   return (
     <Routes>
+      {/* Public marketing landing page */}
+      <Route path="/welcome" element={<LandingView />} />
+      <Route path="/" element={<RootEntryView />} />
+
       {/* Guest-only routes: /login, /signup */}
       <Route element={<GuestRoute />}>
         <Route path="/login" element={<LoginView />} />
@@ -232,7 +266,6 @@ export function AppRoutes() {
 
         {/* Protected routes */}
         <Route element={<ProtectedRoute />}>
-          <Route path="/" element={<RootRedirectView />} />
           <Route path="/onboarding" element={<OnboardingView />} />
           <Route path="/w/:workspaceId" element={<WorkspaceShell />} />
           <Route path="/w/:workspaceId/c/:channelId" element={<WorkspaceShell />} />

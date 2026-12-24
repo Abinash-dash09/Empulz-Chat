@@ -1,0 +1,15 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="29.8565" height="29.8565" viewBox="0 0 29.8565 29.8565" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Avatar">
+<g clip-path="url(#clip0_0_21)">
+<rect width="29.8565" height="29.8565" rx="14.9282" fill="#E9A35B"/>
+<circle id="Circle" cx="14.9282" cy="11.4832" r="8.03828" fill="#4A2416"/>
+<ellipse id="Circle_2" cx="14.9281" cy="14.354" rx="5.74163" ry="6.31579" fill="#E2A57E"/>
+<ellipse id="Circle_3" cx="14.9282" cy="28.7081" rx="11.4833" ry="8.03828" fill="#F4EDE6"/>
+</g>
+</g>
+<defs>
+<clipPath id="clip0_0_21">
+<rect width="29.8565" height="29.8565" rx="14.9282" fill="white"/>
+</clipPath>
+</defs>
+</svg>

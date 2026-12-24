@@ -59,7 +59,7 @@ export function OnboardingView() {
     setIsCreating(true);
     try {
       const workspace = await createWorkspace(parsed.data.name);
-      await queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
+      await queryClient.invalidateQueries({ queryKey: workspaceKeys.all, refetchType: "all" });
       setLastWorkspaceId(workspace.id);
       navigate(`/w/${workspace.id}`, { replace: true });
     } catch (err) {
@@ -84,7 +84,7 @@ export function OnboardingView() {
     setIsJoining(true);
     try {
       const res = await redeemInviteToken(token);
-      await queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
+      await queryClient.invalidateQueries({ queryKey: workspaceKeys.all, refetchType: "all" });
       setLastWorkspaceId(res.workspaceId);
       navigate(`/w/${res.workspaceId}`, { replace: true });
     } catch (err) {
@@ -123,7 +123,7 @@ export function OnboardingView() {
               </div>
               <h2
                 id="create-workspace-heading"
-                className="font-display text-lg font-medium text-text"
+                className="font-display text-lg font-semibold text-text"
               >
                 Create a workspace
               </h2>
@@ -176,7 +176,7 @@ export function OnboardingView() {
               <div className="h-10 w-10 rounded-[var(--radius-control)] bg-[var(--accent-primary-soft)] border border-primary/30 text-primary flex items-center justify-center">
                 <Link2 className="h-5 w-5" />
               </div>
-              <h2 id="join-invite-heading" className="font-display text-lg font-medium text-text">
+              <h2 id="join-invite-heading" className="font-display text-lg font-semibold text-text">
                 Join with an invite link
               </h2>
               <p className="text-xs text-[var(--text-muted)]">

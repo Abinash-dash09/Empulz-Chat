@@ -1,0 +1,22 @@
+<svg preserveAspectRatio="none" style="display: block;" width="1920" height="1080.57" viewBox="0 0 1920 1080.57" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Background waves" clip-path="url(#clip0_0_30)">
+<path id="Vector" d="M1159.81 0C1067.94 172.249 1148.33 287.081 1033.49 447.847C918.66 620.096 953.11 803.828 1136.84 907.177C1332.06 1016.27 1320.57 1056.46 1309.09 1080.57H1920V0H1159.81Z" fill="url(#paint0_linear_0_30)"/>
+<path id="Vector_2" d="M0 918.66C241.148 849.761 424.88 1033.49 746.411 999.043C1067.94 964.593 1263.16 838.278 1920 918.66V1080.57H0V918.66Z" fill="url(#paint1_linear_0_30)"/>
+<path id="Vector_3" d="M0 1004.78C298.565 953.11 551.196 1102.39 941.627 1050.72C1320.57 999.043 1607.66 987.56 1920 1039.23V1080.57H0V1004.78Z" fill="#4A1400"/>
+<path id="Vector_4" d="M0 -31.0048H218.182C172.249 49.378 45.933 60.8612 0 210.144V-31.0048Z" fill="#FF8A1F"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_30" x1="1033.49" y1="5.82451e-06" x2="1920" y2="1080.57" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FFA13D"/>
+<stop offset="0.55" stop-color="#FF5A00"/>
+<stop offset="1" stop-color="#7A1F00"/>
+</linearGradient>
+<linearGradient id="paint1_linear_0_30" x1="2.67348e-06" y1="872.727" x2="1920" y2="1080.57" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FF8A1F"/>
+<stop offset="1" stop-color="#C23A00"/>
+</linearGradient>
+<clipPath id="clip0_0_30">
+<rect width="1920" height="1080.57" fill="white"/>
+</clipPath>
+</defs>
+</svg>

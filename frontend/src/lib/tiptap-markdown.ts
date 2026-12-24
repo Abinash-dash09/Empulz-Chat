@@ -25,6 +25,9 @@ function serializeInlineMarks(node: JSONContent): string {
     if (marks.some((m) => m.type === "italic")) {
       text = `*${text}*`;
     }
+    if (marks.some((m) => m.type === "underline")) {
+      text = `<u>${text}</u>`;
+    }
     if (marks.some((m) => m.type === "strike")) {
       text = `~${text}~`;
     }
@@ -55,16 +58,16 @@ function serializeBlock(node: JSONContent): string {
     }
     case "bulletList":
       return (node.content ?? [])
-        .map((item) => {
+        .flatMap((item) => {
           const text = (item.content ?? []).map(serializeBlock).join("\n");
-          return `- ${text}`;
+          return text.split("\n").map((line) => `- ${line}`);
         })
         .join("\n");
     case "orderedList":
       return (node.content ?? [])
-        .map((item, idx) => {
+        .flatMap((item, idx) => {
           const text = (item.content ?? []).map(serializeBlock).join("\n");
-          return `${idx + 1}. ${text}`;
+          return text.split("\n").map((line, subIdx) => `${idx + subIdx + 1}. ${line}`);
         })
         .join("\n");
     default:
@@ -82,7 +85,7 @@ export function serializeTipTapToMarkdown(doc: JSONContent | null | undefined): 
 function parseInlineMarkdown(text: string): JSONContent[] {
   if (!text) return [];
   const nodes: JSONContent[] = [];
-  const pattern = /(\*\*[^*]+\*\*|\*[^*]+\*|~[^~]+~|`[^`]+`)/g;
+  const pattern = /(\*\*[^*]+\*\*|\*[^*]+\*|<u>[^<]+<\/u>|~[^~]+~|`[^`]+`)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -95,6 +98,8 @@ function parseInlineMarkdown(text: string): JSONContent[] {
       nodes.push({ type: "text", text: token.slice(2, -2), marks: [{ type: "bold" }] });
     } else if (token.startsWith("*") && token.endsWith("*")) {
       nodes.push({ type: "text", text: token.slice(1, -1), marks: [{ type: "italic" }] });
+    } else if (token.startsWith("<u>") && token.endsWith("</u>")) {
+      nodes.push({ type: "text", text: token.slice(3, -4), marks: [{ type: "underline" }] });
     } else if (token.startsWith("~") && token.endsWith("~")) {
       nodes.push({ type: "text", text: token.slice(1, -1), marks: [{ type: "strike" }] });
     } else if (token.startsWith("`") && token.endsWith("`")) {

@@ -1,25 +1,29 @@
-import React, { useState, useRef } from "react";
+import React, { useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { startAuthentication } from "@simplewebauthn/browser";
-import { Eye, Fingerprint, EyeOff } from "lucide-react";
 import { loginSchema } from "@empulz/shared";
-import { Button } from "../components/ui/button";
 import { useAuthStore, type AuthUser } from "../stores/auth";
 import { apiClient, ApiError } from "../lib/api-client";
 import { cancelAccountDeletion } from "../lib/auth-api";
 import { formatAuthErrorMessage, type FormattedAuthError } from "../lib/error-formatter";
 import { sanitizeNext } from "../components/route-guards";
-import { LoginDemoPanel } from "../login-demo/LoginDemoPanel"; // LOGIN-DEMO (removable)
+import { AuthAlertBanner } from "../components/auth/auth-shell";
+import { LoginDemoPanel } from "../login-demo/LoginDemoPanel";
 import {
-  AUTH_ERROR_CLASS,
-  AUTH_LABEL_CLASS,
-  AuthAlertBanner,
-  AuthBrandHeader,
-  AuthCard,
-  AuthShell,
-  authInputClass,
-} from "../components/auth/auth-shell";
-import { SiteFooter } from "../components/site-footer";
+  AuthPageLayout,
+  AuthSwitch,
+  FieldError,
+  PasswordInput,
+} from "../components/marketing/AuthPageLayout";
+import {
+  FIELD,
+  FIELD_GROUP,
+  FORM,
+  LABEL,
+  PRIMARY_BUTTON,
+  TEXT_ACTION,
+} from "../components/marketing/auth-page-styles";
+import { ASSETS } from "../assets/marketing";
 
 type LoginResponse =
   | {
@@ -62,7 +66,6 @@ export function LoginView() {
     setFormError(null);
     setFieldErrors({});
 
-    // Client-side Zod validation
     const result = loginSchema.safeParse({ email, password });
     if (!result.success) {
       const issues = result.error.format();
@@ -77,7 +80,6 @@ export function LoginView() {
 
       setFieldErrors(newFieldErrors);
 
-      // Focus first invalid field
       if (newFieldErrors.email) {
         emailRef.current?.focus();
       } else if (newFieldErrors.password) {
@@ -102,8 +104,7 @@ export function LoginView() {
       }
 
       setAuth(data.accessToken, data.user);
-      const destination = sanitizeNext(nextParam);
-      navigate(destination, { replace: true });
+      navigate(sanitizeNext(nextParam), { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.code === "ACCOUNT_PENDING_DELETION") {
         setPendingDeletionPrompt(true);
@@ -158,8 +159,7 @@ export function LoginView() {
         },
       );
       setAuth(data.accessToken, data.user);
-      const destination = sanitizeNext(nextParam);
-      navigate(destination, { replace: true });
+      navigate(sanitizeNext(nextParam), { replace: true });
     } catch (err) {
       setFormError(formatAuthErrorMessage(err));
     } finally {
@@ -182,8 +182,7 @@ export function LoginView() {
         }),
       });
       setAuth(data.accessToken, data.user);
-      const destination = sanitizeNext(nextParam);
-      navigate(destination, { replace: true });
+      navigate(sanitizeNext(nextParam), { replace: true });
     } catch (err) {
       setFormError(formatAuthErrorMessage(err));
     } finally {
@@ -192,198 +191,178 @@ export function LoginView() {
   };
 
   return (
-    <AuthShell>
-      <AuthCard>
-        <AuthBrandHeader
-          badge={mfaTicket ? "2fa challenge" : "login"}
-          subtitle={
-            mfaTicket
-              ? "Enter your 6-digit authenticator code or a one-time recovery code"
-              : "Sign in to establish a real-time workspace session"
-          }
-        />
-        {/* Global Error Alert */}
-        {formError && (
+    <AuthPageLayout
+      title="Welcome back."
+      accent="Your team is waiting."
+      tagline="Chats, meetings, files and AI Assist, all in one place."
+      cardTitle="Empulz Chat"
+      cardSubtitle={
+        mfaTicket
+          ? "Enter your authenticator code or a one-time recovery code"
+          : "Sign in to continue to your workspace"
+      }
+    >
+      {formError && (
+        <div className="auth-scaled shake rounded-lg bg-white/85">
           <AuthAlertBanner message={formError.message} requestId={formError.requestId} />
-        )}
-        {mfaTicket ? (
-          <form onSubmit={handleMfaSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <label htmlFor="mfa-code" className={AUTH_LABEL_CLASS}>
-                {useRecoveryCode ? "Recovery Code" : "6-Digit Authenticator Code"}
-              </label>
-              <input
-                id="mfa-code"
-                name="mfaCode"
-                type="text"
-                inputMode={useRecoveryCode ? "text" : "numeric"}
-                required
-                value={mfaCode}
-                onChange={(e) => setMfaCode(e.target.value)}
-                className={authInputClass(false)}
-                placeholder={useRecoveryCode ? "ABCD1234EF" : "123456"}
-              />
-            </div>
+        </div>
+      )}
 
-            <div className="flex items-center justify-between text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setUseRecoveryCode((prev) => !prev);
-                  setMfaCode("");
-                  setFormError(null);
-                }}
-                className="text-primary hover:underline cursor-pointer"
-              >
-                {useRecoveryCode ? "Use authenticator code" : "Use recovery code"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMfaTicket(null);
-                  setMfaCode("");
-                  setFormError(null);
-                }}
-                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-              >
-                Back to login
-              </button>
-            </div>
-
-            <Button
-              type="submit"
-              isLoading={isSubmitting}
-              aria-busy={isSubmitting}
-              className="w-full py-2.5 font-semibold"
-            >
-              {isSubmitting ? "Verifying..." : "Verify"}
-            </Button>
-          </form>
-        ) : (
-          <form onSubmit={handleSubmit} noValidate className="space-y-4">
-            {pendingDeletionPrompt && (
-              <div
-                role="alert"
-                className="rounded-[var(--radius-control)] border border-warning/40 bg-[var(--status-warning-soft)] p-3 text-xs text-warning space-y-2"
-              >
-                <p>
-                  Your account is scheduled for deletion. Do you want to cancel deletion and restore
-                  your account?
-                </p>
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={handleReactivateAccount}
-                  className="px-3 py-1.5 rounded-[var(--radius-row)] bg-warning hover:opacity-90 text-primary-foreground font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  Cancel Deletion & Restore Account
-                </button>
-              </div>
-            )}
-            {/* Email Field */}
-            <div className="space-y-1.5">
-              <label htmlFor="email" className={AUTH_LABEL_CLASS}>
-                Email Address
-              </label>
-              <input
-                ref={emailRef}
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                required
-                aria-invalid={!!fieldErrors.email}
-                aria-describedby={fieldErrors.email ? "email-error" : undefined}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className={authInputClass(!!fieldErrors.email)}
-                placeholder="you@example.com"
-              />
-              {fieldErrors.email && (
-                <p id="email-error" role="alert" className={AUTH_ERROR_CLASS}>
-                  {fieldErrors.email}
-                </p>
-              )}
-            </div>
-
-            {/* Password Field */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label htmlFor="password" className={AUTH_LABEL_CLASS}>
-                  Password
-                </label>
-                <Link
-                  to="/forgot-password"
-                  className="text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1"
-                >
-                  Forgot password?
-                </Link>
-              </div>
-              <div className="relative">
-                <input
-                  ref={passwordRef}
-                  id="password"
-                  name="password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  required
-                  aria-invalid={!!fieldErrors.password}
-                  aria-describedby={fieldErrors.password ? "password-error" : undefined}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className={authInputClass(!!fieldErrors.password, "pr-10")}
-                  placeholder="••••••••••"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute inset-y-0 right-0 px-3 flex items-center text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-r-[var(--radius-control)] cursor-pointer"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-              {fieldErrors.password && (
-                <p id="password-error" role="alert" className={AUTH_ERROR_CLASS}>
-                  {fieldErrors.password}
-                </p>
-              )}
-            </div>
-
-            {/* Submit Button */}
-            <Button
-              type="submit"
-              isLoading={isSubmitting}
-              aria-busy={isSubmitting}
-              className="w-full mt-2 py-2.5 font-semibold"
-            >
-              {isSubmitting ? "Signing in..." : "Sign In"}
-            </Button>
-
+      {mfaTicket ? (
+        <form onSubmit={handleMfaSubmit} className={FORM}>
+          <div className={FIELD_GROUP}>
+            <label htmlFor="mfa-code" className={LABEL}>
+              {useRecoveryCode ? "Recovery Code" : "6-Digit Authenticator Code"}
+            </label>
+            <input
+              id="mfa-code"
+              name="mfaCode"
+              type="text"
+              inputMode={useRecoveryCode ? "text" : "numeric"}
+              autoComplete="one-time-code"
+              required
+              value={mfaCode}
+              onChange={(e) => setMfaCode(e.target.value)}
+              placeholder={useRecoveryCode ? "ABCD1234EF" : "123456"}
+              className={FIELD}
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm desk:text-[max(11px,calc(14.928*var(--d)))]">
             <button
               type="button"
-              disabled={isSubmitting}
-              onClick={() => void handlePasskeySignIn()}
-              className="w-full py-2 px-4 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-surface hover:bg-[var(--bg-hover)] text-text font-medium text-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+              className={TEXT_ACTION}
+              onClick={() => {
+                setUseRecoveryCode((prev) => !prev);
+                setMfaCode("");
+                setFormError(null);
+              }}
             >
-              <Fingerprint className="h-4 w-4 text-primary" />
-              <span>Sign in with Passkey</span>
+              {useRecoveryCode ? "Use authenticator code" : "Use recovery code"}
             </button>
-          </form>
-        )}
-        <LoginDemoPanel /> {/* LOGIN-DEMO (removable) */}
-        {/* Footer Link */}
-        <div className="text-center pt-2 border-t border-[var(--border-hairline)] text-xs text-muted">
-          Don&apos;t have an account?{" "}
-          <Link
-            to={signupLink}
-            className="font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1"
+            <button
+              type="button"
+              className={TEXT_ACTION}
+              onClick={() => {
+                setMfaTicket(null);
+                setMfaCode("");
+                setFormError(null);
+              }}
+            >
+              Back to login
+            </button>
+          </div>
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            aria-busy={isSubmitting}
+            className={PRIMARY_BUTTON}
           >
-            Create account
-          </Link>
-        </div>
-      </AuthCard>
-      <SiteFooter className="mt-4 border-t-0" />
-    </AuthShell>
+            {isSubmitting ? "Verifying..." : "Verify"}
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={handleSubmit} noValidate className={FORM}>
+          {pendingDeletionPrompt && (
+            <div
+              role="alert"
+              className="space-y-2 rounded-xl border border-[#c27a10]/50 bg-[#fff3dc] p-3 text-sm text-[#5c3a00]"
+            >
+              <p>
+                Your account is scheduled for deletion. Do you want to cancel deletion and restore
+                your account?
+              </p>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleReactivateAccount}
+                className="min-h-11 rounded-lg bg-[#8a5200] px-3 font-semi text-white hover:brightness-95 disabled:opacity-50"
+              >
+                Cancel Deletion &amp; Restore Account
+              </button>
+            </div>
+          )}
+
+          <div className={FIELD_GROUP}>
+            <label htmlFor="email" className={LABEL}>
+              Email address
+            </label>
+            <input
+              ref={emailRef}
+              id="email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              required
+              aria-invalid={!!fieldErrors.email}
+              aria-describedby={fieldErrors.email ? "email-error" : undefined}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className={FIELD}
+            />
+            {fieldErrors.email && <FieldError id="email-error">{fieldErrors.email}</FieldError>}
+          </div>
+
+          <div className={FIELD_GROUP}>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm desk:text-[max(11px,calc(14.928*var(--d)))]">
+              <label htmlFor="password" className={LABEL}>
+                Password
+              </label>
+              <Link to="/forgot-password" className={TEXT_ACTION}>
+                Forgot password?
+              </Link>
+            </div>
+            <PasswordInput
+              ref={passwordRef}
+              id="password"
+              name="password"
+              autoComplete="current-password"
+              required
+              aria-invalid={!!fieldErrors.password}
+              aria-describedby={fieldErrors.password ? "password-error" : undefined}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              visible={showPassword}
+              onToggle={() => setShowPassword((v) => !v)}
+            />
+            {fieldErrors.password && (
+              <FieldError id="password-error">{fieldErrors.password}</FieldError>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            aria-label={isSubmitting ? undefined : "Sign In"}
+            disabled={isSubmitting}
+            aria-busy={isSubmitting}
+            className={`${PRIMARY_BUTTON} whitespace-pre`}
+          >
+            {isSubmitting ? (
+              "Signing in..."
+            ) : (
+              <>
+                Sign in{"  "}
+                <span className="arrow">→</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => void handlePasskeySignIn()}
+            className="lift flex h-11 items-center justify-center gap-[calc(11.483*var(--d))] rounded-full border border-white/90 bg-white/40 text-sm font-semi text-[#2b1b12] hover:bg-white/65 disabled:cursor-wait disabled:opacity-70 desk:h-[calc(59.713*var(--d))] desk:text-[max(12.5px,calc(17.225*var(--d)))]"
+          >
+            <img src={ASSETS.iconPasskey} alt="" className="w-[calc(22.967*var(--d))]" />
+            Sign in with Passkey
+          </button>
+          {/* LOGIN-DEMO (removable): renders only when the API enables it */}
+          <div className="auth-scaled empty:hidden">
+            <LoginDemoPanel />
+          </div>
+        </form>
+      )}
+
+      <AuthSwitch question="Don't have an account?" to={signupLink} label="Create account" />
+    </AuthPageLayout>
   );
 }

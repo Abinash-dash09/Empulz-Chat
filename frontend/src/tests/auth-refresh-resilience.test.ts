@@ -108,6 +108,29 @@ describe("Auth Refresh Cold-Start & Multi-Tab Resilience", () => {
     expect(useAuthStore.getState().accessToken).toBeNull();
   });
 
+  it("keeps a new sign-in when an older session check answers 401 late", async () => {
+    useAuthStore.setState({ status: "bootstrapping", accessToken: null, user: null });
+    let answer!: (res: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))),
+    );
+
+    const check = useAuthStore.getState().bootstrap();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    useAuthStore.getState().setAuth("fresh-token", {
+      id: "u-1",
+      email: "alice@example.com",
+      displayName: "Alice",
+      avatarUrl: null,
+    });
+    answer(new Response("Unauthorized", { status: 401 }));
+    await check;
+
+    expect(useAuthStore.getState().status).toBe("authed");
+    expect(useAuthStore.getState().accessToken).toBe("fresh-token");
+  });
+
   it("deduplicates React StrictMode double bootstrap() and concurrent apiClient refresh into 1 request", async () => {
     let refreshCount = 0;
     let meCount = 0;
