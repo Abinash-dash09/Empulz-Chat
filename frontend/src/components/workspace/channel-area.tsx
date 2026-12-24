@@ -240,7 +240,7 @@ export function ChannelArea({
     queryKey: workspaceKeys.savedMessages(workspaceId),
     queryFn: async () => {
       try {
-        return await listSavedMessages(workspaceId, null, 100);
+        return await listSavedMessages(workspaceId, null, 50);
       } catch {
         return { items: [], nextCursor: null };
       }
