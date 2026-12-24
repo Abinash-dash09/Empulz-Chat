@@ -316,7 +316,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
       const userRes = await db.query(
         `INSERT INTO users (email, display_name, password_hash, email_verified_at)
          VALUES ($1, $2, $3, $4)
-         RETURNING id, email, display_name, avatar_url, email_verified_at, created_at`,
+         RETURNING id, email, display_name, avatar_url, email_verified_at, is_super_admin, created_at`,
         [body.email, body.displayName, passwordHash, emailVerifiedAt],
       );
       const user = userRes.rows?.[0] as
@@ -326,6 +326,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
             display_name: string;
             avatar_url: string | null;
             email_verified_at: Date | null;
+            is_super_admin: boolean;
             created_at: Date;
           }
         | undefined;
@@ -404,6 +405,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           displayName: user.display_name,
           avatarUrl: user.avatar_url,
           emailVerified: Boolean(user.email_verified_at),
+          isSuperAdmin: Boolean(user.is_super_admin),
           createdAt: user.created_at,
         },
         accessToken,
@@ -445,7 +447,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
       }
 
       const userRes = await db.query(
-        `SELECT id, email, display_name, avatar_url, password_hash, email_verified_at, deleted_at, created_at
+        `SELECT id, email, display_name, avatar_url, password_hash, email_verified_at, is_super_admin, deleted_at, created_at
          FROM users
          WHERE email = $1`,
         [body.email],
@@ -459,6 +461,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
             avatar_url: string | null;
             password_hash: string | null;
             email_verified_at: Date | null;
+            is_super_admin: boolean;
             deleted_at: Date | null;
             created_at: Date;
           }
@@ -621,6 +624,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           displayName: user.display_name,
           avatarUrl: user.avatar_url,
           emailVerified: Boolean(user.email_verified_at),
+          isSuperAdmin: Boolean(user.is_super_admin),
           createdAt: user.created_at,
         },
         accessToken,
@@ -901,7 +905,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
     async (request, reply) => {
       const principal = request.principal!;
       const userRes = await db.query(
-        `SELECT id, email, display_name, avatar_url, email_verified_at, created_at
+        `SELECT id, email, display_name, avatar_url, email_verified_at, is_super_admin, created_at
          FROM users
          WHERE id = $1 AND deleted_at IS NULL`,
         [principal.userId],
@@ -914,6 +918,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
             display_name: string;
             avatar_url: string | null;
             email_verified_at: Date | null;
+            is_super_admin: boolean;
             created_at: Date;
           }
         | undefined;
@@ -935,6 +940,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           displayName: user.display_name,
           avatarUrl: user.avatar_url,
           emailVerified: Boolean(user.email_verified_at),
+          isSuperAdmin: Boolean(user.is_super_admin),
           createdAt: user.created_at,
         },
       });
@@ -976,7 +982,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         `UPDATE users
          SET ${sets.join(", ")}
          WHERE id = $${paramIndex} AND deleted_at IS NULL
-         RETURNING id, email, display_name, avatar_url, email_verified_at, created_at`,
+         RETURNING id, email, display_name, avatar_url, email_verified_at, is_super_admin, created_at`,
         values,
       );
 
@@ -987,6 +993,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
             display_name: string;
             avatar_url: string | null;
             email_verified_at: Date | null;
+            is_super_admin: boolean;
             created_at: Date;
           }
         | undefined;
@@ -1008,6 +1015,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           displayName: user.display_name,
           avatarUrl: user.avatar_url,
           emailVerified: Boolean(user.email_verified_at),
+          isSuperAdmin: Boolean(user.is_super_admin),
           createdAt: user.created_at,
         },
       });
@@ -2223,7 +2231,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
       }
 
       const userRes = await db.query(
-        `SELECT id, email, display_name, avatar_url, email_verified_at, created_at
+        `SELECT id, email, display_name, avatar_url, email_verified_at, is_super_admin, created_at
          FROM users
          WHERE id = $1 AND deleted_at IS NULL`,
         [ticketUserId],
@@ -2235,6 +2243,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
             display_name: string;
             avatar_url: string | null;
             email_verified_at: Date | null;
+            is_super_admin: boolean;
             created_at: Date;
           }
         | undefined;
@@ -2352,6 +2361,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           displayName: user.display_name,
           avatarUrl: user.avatar_url,
           emailVerified: Boolean(user.email_verified_at),
+          isSuperAdmin: Boolean(user.is_super_admin),
           createdAt: user.created_at,
         },
         accessToken,
@@ -2779,7 +2789,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
       );
 
       const userRes = await db.query(
-        `SELECT id, email, display_name, avatar_url, email_verified_at, created_at
+        `SELECT id, email, display_name, avatar_url, email_verified_at, is_super_admin, created_at
          FROM users
          WHERE id = $1 AND deleted_at IS NULL`,
         [storedCredential.user_id],
@@ -2791,6 +2801,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
             display_name: string;
             avatar_url: string | null;
             email_verified_at: Date | null;
+            is_super_admin: boolean;
             created_at: Date;
           }
         | undefined;
@@ -2854,6 +2865,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           displayName: user.display_name,
           avatarUrl: user.avatar_url,
           emailVerified: Boolean(user.email_verified_at),
+          isSuperAdmin: Boolean(user.is_super_admin),
           createdAt: user.created_at,
         },
         accessToken,

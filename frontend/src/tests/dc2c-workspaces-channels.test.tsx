@@ -24,6 +24,7 @@ const USER_1 = {
   email: "alice@example.com",
   displayName: "Alice Tester",
   avatarUrl: null,
+  isSuperAdmin: true,
 };
 
 function makeJsonResponse(data: unknown, status = 200) {
@@ -276,9 +277,24 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       id: "ws-1",
       name: "Core",
       slug: "core",
-      role: "member",
+      role: "admin",
       createdAt: "2026-01-01T00:00:00Z",
     };
+
+    it("hides Create new channel and Create channel buttons for members", () => {
+      renderWithQuery(
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{ ...workspace, role: "member" }}
+            channels={[]}
+            isLoading={false}
+          />
+        </MemoryRouter>,
+      );
+
+      expect(screen.queryByRole("button", { name: /create new channel/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^create channel$/i })).not.toBeInTheDocument();
+    });
 
     it("rejects uppercase, spaces, and leading dash via shared Zod schema, and exposes accessible dialog + Esc close", async () => {
       renderWithQuery(
@@ -446,10 +462,10 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
       adminRender.unmount();
 
-      // 3. Owner view
+      // 3. Superadmin view
       queryClient.clear();
       currentRole = "superadmin";
-      renderWithQuery(
+      const saRender = renderWithQuery(
         <MemoryRouter initialEntries={["/w/ws-1/settings"]}>
           <Routes>
             <Route path="/w/:workspaceId/settings" element={<WorkspaceSettingsView />} />
@@ -459,9 +475,52 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
 
       await screen.findByText("Other Member");
       expect(screen.getByRole("tab", { name: /invites/i })).toBeInTheDocument();
-      // Owner sees role selects and remove buttons for non-self members (2 others)
+      // Superadmin sees role selects and remove buttons for non-self members (2 others)
       expect(screen.getAllByRole("combobox")).toHaveLength(2);
       expect(screen.getAllByRole("button", { name: /^remove$/i })).toHaveLength(2);
+      // Delete workspace button is visible for superadmin
+      expect(screen.getByRole("button", { name: /delete workspace/i })).toBeInTheDocument();
+
+      // Clicking Delete workspace opens confirmation dialog requiring "I want to delete Core"
+      fireEvent.click(screen.getByRole("button", { name: /delete workspace/i }));
+      const delDialog = await screen.findByRole("dialog", { name: /delete workspace/i });
+      const confirmBtn = within(delDialog).getByRole("button", { name: /permanently delete/i });
+      expect(confirmBtn).toBeDisabled();
+      fireEvent.change(within(delDialog).getByLabelText(/confirmation/i), {
+        target: { value: "I want to delete Core" },
+      });
+      expect(confirmBtn).toBeEnabled();
+      saRender.unmount();
+
+      // 4. Last superadmin cannot see Leave workspace button; admin cannot see Admin invite option
+      queryClient.clear();
+      currentRole = "superadmin";
+      const soleSuperRender = renderWithQuery(
+        <MemoryRouter initialEntries={["/w/ws-1/settings"]}>
+          <Routes>
+            <Route path="/w/:workspaceId/settings" element={<WorkspaceSettingsView />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      await screen.findByText("Other Member");
+      expect(screen.queryByRole("button", { name: /leave workspace/i })).not.toBeInTheDocument();
+      soleSuperRender.unmount();
+
+      queryClient.clear();
+      currentRole = "admin";
+      renderWithQuery(
+        <MemoryRouter initialEntries={["/w/ws-1/settings"]}>
+          <Routes>
+            <Route path="/w/:workspaceId/settings" element={<WorkspaceSettingsView />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      await screen.findByText("Other Member");
+      expect(screen.getByRole("button", { name: /leave workspace/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("tab", { name: /invites/i }));
+      const roleSelect = await screen.findByLabelText(/^role$/i);
+      expect(within(roleSelect).queryByRole("option", { name: /admin/i })).not.toBeInTheDocument();
+      expect(within(roleSelect).getByRole("option", { name: /member/i })).toBeInTheDocument();
     });
 
     it("hides Leave channel for #general and DMs, and shows it for regular channels", () => {

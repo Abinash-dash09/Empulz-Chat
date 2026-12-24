@@ -79,6 +79,8 @@ describe("Out-of-Office Auto-Reply & GCal Sync Integration Tests", () => {
       user: { id: string };
     };
 
+    await adminPool.query(`UPDATE users SET is_super_admin = (id = $1)`, [user.id]);
+
     const wsRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",

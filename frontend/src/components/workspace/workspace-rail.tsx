@@ -131,19 +131,21 @@ export function WorkspaceRail({ workspaces, activeWorkspaceId }: WorkspaceRailPr
           );
         })}
 
-        <button
-          ref={(el) => {
-            railRefs.current[workspaces.length] = el;
-          }}
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          onKeyDown={(e) => handleKeyDown(workspaces.length, e)}
-          aria-label="Create workspace"
-          title="Create workspace"
-          className="glass-chip h-10 w-10 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-        </button>
+        {Boolean(currentUser?.isSuperAdmin) && (
+          <button
+            ref={(el) => {
+              railRefs.current[workspaces.length] = el;
+            }}
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            onKeyDown={(e) => handleKeyDown(workspaces.length, e)}
+            aria-label="Create workspace"
+            title="Create workspace"
+            className="glass-chip h-10 w-10 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {/* Bottom Controls: Theme Toggle & User Presence Avatar */}

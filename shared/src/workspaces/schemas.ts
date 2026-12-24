@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 export const WORKSPACE_ROLES = ["superadmin", "admin", "member"] as const;
+export const ASSIGNABLE_WORKSPACE_ROLES = ["admin", "member"] as const;
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
+export type AssignableWorkspaceRole = (typeof ASSIGNABLE_WORKSPACE_ROLES)[number];
 
 export const createWorkspaceSchema = z
   .object({
@@ -11,6 +13,12 @@ export const createWorkspaceSchema = z
       .min(1, "Workspace name is required")
       .max(128, "Workspace name too long"),
     workspaceId: z.string().optional(), // Client-supplied workspaceId must be ignored
+  })
+  .strict();
+
+export const deleteWorkspaceSchema = z
+  .object({
+    confirmation: z.string().min(1, "Confirmation text is required"),
   })
   .strict();
 
@@ -25,7 +33,7 @@ export const createInviteSchema = z
 export const createWorkspaceInviteSchema = z
   .object({
     email: z.string().trim().toLowerCase().max(254).email("Invalid email address"),
-    role: z.enum(WORKSPACE_ROLES).default("member"),
+    role: z.enum(ASSIGNABLE_WORKSPACE_ROLES).default("member"),
     workspaceId: z.string().optional(), // Client-supplied workspaceId must be ignored
   })
   .strict();
@@ -51,7 +59,7 @@ export const redeemInviteSchema = z
 
 export const updateMemberRoleSchema = z
   .object({
-    role: z.enum(WORKSPACE_ROLES),
+    role: z.enum(ASSIGNABLE_WORKSPACE_ROLES),
     workspaceId: z.string().optional(), // Client-supplied workspaceId must be ignored
   })
   .strict();
@@ -73,6 +81,7 @@ export const updateMemberStatusSchema = z
   .strict();
 
 export type CreateWorkspaceInput = z.infer<typeof createWorkspaceSchema>;
+export type DeleteWorkspaceInput = z.infer<typeof deleteWorkspaceSchema>;
 export type CreateInviteInput = z.infer<typeof createInviteSchema>;
 export type CreateWorkspaceInviteInput = z.infer<typeof createWorkspaceInviteSchema>;
 export type WorkspaceInviteJobPayload = z.infer<typeof workspaceInviteJobSchema>;

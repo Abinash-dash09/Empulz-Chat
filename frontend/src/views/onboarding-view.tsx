@@ -20,10 +20,12 @@ import {
   AuthShell,
   authInputClass,
 } from "../components/auth/auth-shell";
+import { useAuthStore } from "../stores/auth";
 
 export function OnboardingView() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const isSuperAdmin = useAuthStore((s) => Boolean(s.user?.isSuperAdmin));
 
   // Create workspace state
   const [wsName, setWsName] = useState("");
@@ -108,64 +110,70 @@ export function OnboardingView() {
         <AuthBrandHeader
           title={`Welcome to ${BRAND_NAME}`}
           badge="onboarding"
-          subtitle="Create a new workspace for your team or join an existing one with an invite link."
+          subtitle={
+            isSuperAdmin
+              ? "Create a new workspace for your team or join an existing one with an invite link."
+              : "Join an existing workspace with an invite link from an admin."
+          }
         />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Card 1: Create a workspace */}
-          <section
-            aria-labelledby="create-workspace-heading"
-            className="bg-surface border border-[var(--border-hairline)] rounded-[var(--radius-card)] p-6 shadow-[var(--shadow-sm)] flex flex-col justify-between space-y-5"
-          >
-            <div className="space-y-2">
-              <div className="h-10 w-10 rounded-[var(--radius-control)] bg-[var(--accent-primary-soft)] border border-primary/30 text-primary flex items-center justify-center">
-                <Building2 className="h-5 w-5" />
-              </div>
-              <h2
-                id="create-workspace-heading"
-                className="font-display text-lg font-semibold text-text"
-              >
-                Create a workspace
-              </h2>
-              <p className="text-xs text-muted">
-                Start fresh with a new workspace and auto-created{" "}
-                <code className="font-mono text-primary">#general</code> channel.
-              </p>
-            </div>
-
-            <form onSubmit={handleCreateSubmit} noValidate className="space-y-4">
-              <div className="space-y-1.5">
-                <label htmlFor="onboarding-ws-name" className={AUTH_LABEL_CLASS}>
-                  Workspace name
-                </label>
-                <input
-                  ref={wsNameRef}
-                  id="onboarding-ws-name"
-                  type="text"
-                  value={wsName}
-                  onChange={(e) => setWsName(e.target.value)}
-                  placeholder="Acme Engineering"
-                  aria-invalid={!!createError}
-                  aria-describedby={createError ? "onboarding-create-error" : undefined}
-                  className={authInputClass(!!createError)}
-                />
-                {createError && (
-                  <p id="onboarding-create-error" role="alert" className={AUTH_ERROR_CLASS}>
-                    {createError}
-                  </p>
-                )}
+        <div className={`grid grid-cols-1 ${isSuperAdmin ? "md:grid-cols-2" : ""} gap-6`}>
+          {/* Card 1: Create a workspace (superadmin only) */}
+          {isSuperAdmin && (
+            <section
+              aria-labelledby="create-workspace-heading"
+              className="bg-surface border border-[var(--border-hairline)] rounded-[var(--radius-card)] p-6 shadow-[var(--shadow-sm)] flex flex-col justify-between space-y-5"
+            >
+              <div className="space-y-2">
+                <div className="h-10 w-10 rounded-[var(--radius-control)] bg-[var(--accent-primary-soft)] border border-primary/30 text-primary flex items-center justify-center">
+                  <Building2 className="h-5 w-5" />
+                </div>
+                <h2
+                  id="create-workspace-heading"
+                  className="font-display text-lg font-semibold text-text"
+                >
+                  Create a workspace
+                </h2>
+                <p className="text-xs text-muted">
+                  Start fresh with a new workspace and auto-created{" "}
+                  <code className="font-mono text-primary">#general</code> channel.
+                </p>
               </div>
 
-              <div className="px-3 py-2 rounded-[var(--radius-control)] bg-subtle border border-[var(--border-hairline)] font-mono text-[11.5px] text-primary truncate">
-                empulz.chat/w/{previewSlug || "workspace"}
-              </div>
+              <form onSubmit={handleCreateSubmit} noValidate className="space-y-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="onboarding-ws-name" className={AUTH_LABEL_CLASS}>
+                    Workspace name
+                  </label>
+                  <input
+                    ref={wsNameRef}
+                    id="onboarding-ws-name"
+                    type="text"
+                    value={wsName}
+                    onChange={(e) => setWsName(e.target.value)}
+                    placeholder="Acme Engineering"
+                    aria-invalid={!!createError}
+                    aria-describedby={createError ? "onboarding-create-error" : undefined}
+                    className={authInputClass(!!createError)}
+                  />
+                  {createError && (
+                    <p id="onboarding-create-error" role="alert" className={AUTH_ERROR_CLASS}>
+                      {createError}
+                    </p>
+                  )}
+                </div>
 
-              <Button type="submit" disabled={isCreating} className="w-full gap-2">
-                {isCreating && <Loader2 className="h-4 w-4 animate-spin" />}
-                Create workspace
-              </Button>
-            </form>
-          </section>
+                <div className="px-3 py-2 rounded-[var(--radius-control)] bg-subtle border border-[var(--border-hairline)] font-mono text-[11.5px] text-primary truncate">
+                  empulz.chat/w/{previewSlug || "workspace"}
+                </div>
+
+                <Button type="submit" disabled={isCreating} className="w-full gap-2">
+                  {isCreating && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Create workspace
+                </Button>
+              </form>
+            </section>
+          )}
 
           {/* Card 2: Join with an invite link */}
           <section

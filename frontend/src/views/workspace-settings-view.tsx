@@ -23,8 +23,15 @@ import {
   VolumeX,
   Webhook,
 } from "lucide-react";
-import { WORKSPACE_ROLES, hasRole, type WorkspaceRole } from "@empulz/shared";
+import { ASSIGNABLE_WORKSPACE_ROLES, hasRole, type WorkspaceRole } from "@empulz/shared";
 import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { AuditLogsTab } from "../components/workspace/audit-logs-tab";
 import { SlashCommandsCard } from "../components/settings/slash-commands-card";
 import { TimeoutMemberModal } from "../components/workspace/timeout-member-modal";
@@ -152,6 +159,9 @@ export function WorkspaceSettingsView() {
   const [isCreatingInvite, setIsCreatingInvite] = useState(false);
   const [createdInviteLink, setCreatedInviteLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [isDeletingWorkspace, setIsDeletingWorkspace] = useState(false);
 
   const workspacesQuery = useQuery({
     queryKey: workspaceKeys.all,
@@ -162,7 +172,7 @@ export function WorkspaceSettingsView() {
   const activeWorkspace = workspaces.find((w) => w.id === workspaceId);
   const myRole = activeWorkspace?.role ?? "member";
   const canManageInvites = hasRole(myRole, "admin");
-  const isOwner = hasRole(myRole, "superadmin");
+  const isSuperadmin = myRole === "superadmin";
 
   const membersQuery = useQuery({
     queryKey: workspaceKeys.members(workspaceId ?? ""),
@@ -343,7 +353,7 @@ export function WorkspaceSettingsView() {
     try {
       await sendWorkspaceEmailInvite(workspaceId, {
         email: inviteEmail.trim(),
-        role: inviteRole,
+        role: isSuperadmin ? inviteRole : "member",
       });
       setInviteEmail("");
       setInviteRole("member");
@@ -794,7 +804,7 @@ export function WorkspaceSettingsView() {
                       Workspace Member Governance
                     </h2>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Manage RBAC roles (Owner, Admin, Member) or remove workspace members.
+                      Manage RBAC roles (Superadmin, Admin, Member) or remove workspace members.
                     </p>
                   </div>
 
@@ -812,11 +822,13 @@ export function WorkspaceSettingsView() {
                       <tbody className="divide-y divide-[var(--border-hairline)]">
                         {members.map((member) => {
                           const isSelf = member.id === currentUserId;
-                          const canChangeRole = isOwner && !isSelf;
-                          const canRemove =
+                          const canChangeRole =
+                            isSuperadmin && !isSelf && member.role !== "superadmin";
+                          const canManageMember =
                             !isSelf &&
-                            (isOwner ||
-                              (hasRole(myRole, "admin") && !hasRole(member.role, "admin")));
+                            (isSuperadmin
+                              ? member.role !== "superadmin"
+                              : hasRole(myRole, "admin") && member.role === "member");
                           const isOnline = Boolean(presenceMap?.[member.id]);
 
                           return (
@@ -872,7 +884,7 @@ export function WorkspaceSettingsView() {
                                     }
                                     className="px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                                   >
-                                    {WORKSPACE_ROLES.map((r) => (
+                                    {ASSIGNABLE_WORKSPACE_ROLES.map((r) => (
                                       <option key={r} value={r}>
                                         {r}
                                       </option>
@@ -901,7 +913,7 @@ export function WorkspaceSettingsView() {
                               </td>
                               <td className="py-3 px-4 text-right">
                                 <div className="inline-flex items-center justify-end gap-1.5">
-                                  {canManageInvites && !isSelf && (
+                                  {canManageMember && (
                                     <div className="relative">
                                       <Button
                                         size="sm"
@@ -1005,7 +1017,7 @@ export function WorkspaceSettingsView() {
                                       )}
                                     </div>
                                   )}
-                                  {canRemove &&
+                                  {canManageMember &&
                                     (member.timeoutUntil &&
                                     new Date(member.timeoutUntil).getTime() > nowMs ? (
                                       <Button
@@ -1041,7 +1053,7 @@ export function WorkspaceSettingsView() {
                                         Timeout Member
                                       </Button>
                                     ))}
-                                  {canRemove && (
+                                  {canManageMember && (
                                     <Button
                                       size="sm"
                                       variant="danger"
@@ -1065,30 +1077,32 @@ export function WorkspaceSettingsView() {
                 </div>
               )}
 
-              {/* Leave Workspace */}
-              <div className="p-4 rounded-[var(--radius-card)] border border-danger/30 bg-[var(--status-danger-soft)] flex flex-wrap items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
-                    <ShieldAlert className="h-4 w-4 text-danger" />
-                    Leave workspace
+              {/* Leave Workspace (hidden for last superadmin) */}
+              {!(isSuperadmin && members.filter((m) => m.role === "superadmin").length <= 1) && (
+                <div className="p-4 rounded-[var(--radius-card)] border border-danger/30 bg-[var(--status-danger-soft)] flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
+                      <ShieldAlert className="h-4 w-4 text-danger" />
+                      Leave workspace
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Leaving removes your access to channels in {activeWorkspace.name}.
+                    </p>
                   </div>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Leaving removes your access to channels in {activeWorkspace.name}.
-                  </p>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={handleLeaveWorkspace}
+                    className="gap-1.5"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Leave workspace
+                  </Button>
                 </div>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={handleLeaveWorkspace}
-                  className="gap-1.5"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Leave workspace
-                </Button>
-              </div>
+              )}
 
               {/* Delete Workspace (superadmin only) */}
-              {isOwner && (
+              {isSuperadmin && (
                 <div className="p-4 rounded-[var(--radius-card)] border border-danger/30 bg-[var(--status-danger-soft)] flex flex-wrap items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
@@ -1103,30 +1117,97 @@ export function WorkspaceSettingsView() {
                   <Button
                     variant="danger"
                     size="sm"
-                    onClick={async () => {
-                      if (!workspaceId) return;
-                      if (
-                        !window.confirm(`Delete workspace "${activeWorkspace.name}" permanently?`)
-                      )
-                        return;
-                      try {
-                        await deleteWorkspace(workspaceId);
-                        clearWorkspaceCache(workspaceId);
-                        await queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
-                        showToast(`Deleted workspace ${activeWorkspace.name}`);
-                        navigate("/", { replace: true });
-                      } catch (err) {
-                        showToast(
-                          err instanceof Error ? err.message : "Failed to delete workspace",
-                          "error",
-                        );
-                      }
+                    onClick={() => {
+                      setDeleteConfirmation("");
+                      setDeleteDialogOpen(true);
                     }}
                     className="gap-1.5"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Delete workspace
                   </Button>
+
+                  <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+                    <DialogContent className="sm:max-w-[440px]">
+                      <DialogHeader>
+                        <DialogTitle>Delete workspace</DialogTitle>
+                        <DialogDescription>
+                          This action permanently deletes{" "}
+                          <span className="font-semibold text-[var(--text-primary)]">
+                            {activeWorkspace.name}
+                          </span>{" "}
+                          and all its channels, messages, and files. Type{" "}
+                          <code className="font-mono text-danger">
+                            I want to delete {activeWorkspace.name}
+                          </code>{" "}
+                          to confirm.
+                        </DialogDescription>
+                      </DialogHeader>
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!workspaceId || isDeletingWorkspace) return;
+                          const expected = `I want to delete ${activeWorkspace.name}`;
+                          if (deleteConfirmation !== expected) return;
+                          setIsDeletingWorkspace(true);
+                          try {
+                            await deleteWorkspace(workspaceId, deleteConfirmation);
+                            clearWorkspaceCache(workspaceId);
+                            await queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
+                            setDeleteDialogOpen(false);
+                            showToast(`Deleted workspace ${activeWorkspace.name}`);
+                            navigate("/", { replace: true });
+                          } catch (err) {
+                            showToast(
+                              err instanceof Error ? err.message : "Failed to delete workspace",
+                              "error",
+                            );
+                          } finally {
+                            setIsDeletingWorkspace(false);
+                          }
+                        }}
+                        className="space-y-4 pt-2"
+                      >
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="delete-workspace-confirmation"
+                            className="block text-xs font-medium text-[var(--text-secondary)]"
+                          >
+                            Confirmation
+                          </label>
+                          <input
+                            id="delete-workspace-confirmation"
+                            type="text"
+                            value={deleteConfirmation}
+                            onChange={(e) => setDeleteConfirmation(e.target.value)}
+                            placeholder={`I want to delete ${activeWorkspace.name}`}
+                            className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-sm text-[var(--text-primary)]"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => setDeleteDialogOpen(false)}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="submit"
+                            variant="danger"
+                            disabled={
+                              isDeletingWorkspace ||
+                              deleteConfirmation !== `I want to delete ${activeWorkspace.name}`
+                            }
+                            className="gap-1.5"
+                          >
+                            {isDeletingWorkspace && <Loader2 className="h-4 w-4 animate-spin" />}
+                            Permanently delete
+                          </Button>
+                        </div>
+                      </form>
+                    </DialogContent>
+                  </Dialog>
                 </div>
               )}
             </section>
@@ -1192,12 +1273,12 @@ export function WorkspaceSettingsView() {
                       </label>
                       <select
                         id="invite-role"
-                        value={inviteRole}
+                        value={isSuperadmin ? inviteRole : "member"}
                         onChange={(e) => setInviteRole(e.target.value as "member" | "admin")}
                         className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-sm text-[var(--text-primary)]"
                       >
                         <option value="member">Member</option>
-                        <option value="admin">Admin</option>
+                        {isSuperadmin && <option value="admin">Admin</option>}
                       </select>
                     </div>
                   </div>

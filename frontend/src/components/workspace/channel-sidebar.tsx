@@ -365,18 +365,20 @@ export function ChannelSidebar({
           </div>
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            setCreateCategoryId(null);
-            setCreateOpen(true);
-          }}
-          aria-label="Create new channel"
-          title="Create new channel"
-          className="glass-chip h-8 px-3 rounded-full text-[12px] font-semibold flex items-center justify-center hover:text-primary transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-        >
-          New
-        </button>
+        {isWorkspaceAdmin && (
+          <button
+            type="button"
+            onClick={() => {
+              setCreateCategoryId(null);
+              setCreateOpen(true);
+            }}
+            aria-label="Create new channel"
+            title="Create new channel"
+            className="glass-chip h-8 px-3 rounded-full text-[12px] font-semibold flex items-center justify-center hover:text-primary transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            New
+          </button>
+        )}
 
         {onCloseMobile && (
           <button
@@ -419,19 +421,21 @@ export function ChannelSidebar({
               <Users className="h-3.5 w-3.5 text-forest shrink-0" />
               <span>Invite Members</span>
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setWorkspaceDropdownOpen(false);
-                setCreateCategoryId(null);
-                setCreateOpen(true);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text text-left cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5 text-primary shrink-0" />
-              <span>Create Channel</span>
-            </button>
+            {isWorkspaceAdmin && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setWorkspaceDropdownOpen(false);
+                  setCreateCategoryId(null);
+                  setCreateOpen(true);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text text-left cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span>Create Channel</span>
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"
@@ -769,18 +773,20 @@ export function ChannelSidebar({
                         )}
                         <span>Channels</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCreateCategoryId(null);
-                          setCreateOpen(true);
-                        }}
-                        aria-label="Create channel"
-                        title="Create channel"
-                        className="p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-80 group-hover/channels:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
+                      {isWorkspaceAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCreateCategoryId(null);
+                            setCreateOpen(true);
+                          }}
+                          aria-label="Create channel"
+                          title="Create channel"
+                          className="p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-80 group-hover/channels:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
 
                     {channelsExpanded && (

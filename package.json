@@ -31,6 +31,7 @@
     "db:migrate": "pnpm --filter @empulz/api db:migrate",
     "db:seed": "pnpm --filter @empulz/api db:seed",
     "db:seed:demo": "pnpm --filter @empulz/api db:seed:demo",
+    "db:grant-superadmin": "pnpm --filter @empulz/api db:grant-superadmin",
     "login-demo:seed": "pnpm --filter @empulz/api login-demo:seed",
     "login-demo:reset": "pnpm --filter @empulz/api login-demo:reset",
     "db:test:setup": "pnpm --filter @empulz/api db:test:setup",

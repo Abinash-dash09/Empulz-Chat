@@ -290,7 +290,11 @@ describe("Login Demo Blocked-Actions Guard Integration Tests (sub-phase 1b)", ()
         },
       });
       expect(signupRes.statusCode).toBe(201);
-      const { accessToken: normalToken } = signupRes.json() as { accessToken: string };
+      const { accessToken: normalToken, user: normalUser } = signupRes.json() as {
+        accessToken: string;
+        user: { id: string };
+      };
+      await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [normalUser.id]);
 
       // 1. Create workspace -> 201
       const wsRes = await app.inject({

@@ -31,6 +31,7 @@ interface DemoUserRow {
   display_name: string;
   avatar_url: string | null;
   email_verified_at: Date | null;
+  is_super_admin: boolean;
   created_at: Date;
 }
 
@@ -113,7 +114,7 @@ export const loginDemoRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = as
       }
 
       const userRes = await db.query(
-        `SELECT id, email, display_name, avatar_url, email_verified_at, created_at
+        `SELECT id, email, display_name, avatar_url, email_verified_at, is_super_admin, created_at
          FROM users
          WHERE email = $1 AND deleted_at IS NULL`,
         [persona.email],
@@ -182,6 +183,7 @@ export const loginDemoRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = as
           displayName: user.display_name,
           avatarUrl: user.avatar_url,
           emailVerified: Boolean(user.email_verified_at),
+          isSuperAdmin: Boolean(user.is_super_admin),
           createdAt: user.created_at,
         },
         accessToken,

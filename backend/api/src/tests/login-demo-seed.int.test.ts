@@ -332,7 +332,7 @@ describe("Login Demo Seed & Reset Integration Tests (sub-phase 2)", () => {
       [acmeAliceId, acmeHash],
     );
     await adminClient.query(
-      `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
+      `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'admin')`,
       [acmeWsId, acmeAliceId],
     );
     await adminClient.query(

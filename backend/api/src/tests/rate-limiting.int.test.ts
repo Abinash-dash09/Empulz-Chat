@@ -72,7 +72,11 @@ describe("Phase 5 Rate Limiting & Proxy IP Hardening Integration Tests", () => {
         },
       });
       expect(signupRes.statusCode).toBe(201);
-      const { accessToken } = signupRes.json() as { accessToken: string };
+      const { accessToken, user } = signupRes.json() as {
+        accessToken: string;
+        user: { id: string };
+      };
+      await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [user.id]);
 
       const wsRes = await app.inject({
         method: "POST",

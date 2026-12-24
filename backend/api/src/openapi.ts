@@ -61,6 +61,7 @@ export const userSummarySchema = z.object({
   displayName: z.string(),
   avatarUrl: z.string().nullable(),
   emailVerified: z.boolean(),
+  isSuperAdmin: z.boolean().optional(),
   createdAt: z.string().optional(),
 });
 

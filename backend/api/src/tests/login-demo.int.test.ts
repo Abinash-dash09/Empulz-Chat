@@ -360,7 +360,11 @@ describe("Login Demo Integration Tests (sub-phase 1)", () => {
         },
       });
       expect(externalSignup.statusCode).toBe(201);
-      const { accessToken: externalToken } = externalSignup.json<{ accessToken: string }>();
+      const { accessToken: externalToken, user: externalUser } = externalSignup.json<{
+        accessToken: string;
+        user: { id: string };
+      }>();
+      await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [externalUser.id]);
 
       const wsRes = await app.inject({
         method: "POST",

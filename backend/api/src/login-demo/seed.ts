@@ -42,7 +42,7 @@ const DEMO_USERS = [
     id: "01936d00-0000-7000-8000-00000000000a",
     email: LOGIN_DEMO_OWNER.email,
     displayName: LOGIN_DEMO_OWNER.displayName,
-    baseRole: "owner" as const,
+    baseRole: "admin" as const,
     statusEmoji: "⚡",
     statusText: "Shipping Empulz Core",
     statusSource: "manual" as const,
