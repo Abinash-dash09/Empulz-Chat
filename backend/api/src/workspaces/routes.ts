@@ -89,25 +89,33 @@ export const workspaceRoutes: FastifyPluginAsync<{
     async (request, reply) => {
       const principal = request.principal!;
 
-      // Check if the user is a superadmin in ANY workspace to allow creating new ones
+      // Check if any global superadmin exists (across all workspaces)
       const globalSuperadminCheck = await pool.query(
-        `SELECT 1 FROM workspace_members WHERE user_id = $1 AND role = 'superadmin' LIMIT 1`,
-        [principal.userId],
+        `SELECT 1 FROM workspace_members WHERE role = 'superadmin' LIMIT 1`,
       );
-      const isGlobalSuperadmin = globalSuperadminCheck.rows.length > 0;
+      const globalSuperadminExists = globalSuperadminCheck.rows.length > 0;
 
-      // Check if any workspaces exist yet (initial setup)
-      const existingWsCount = await pool.query(`SELECT COUNT(*)::int as count FROM workspaces`);
-      const noWorkspacesExist = existingWsCount.rows[0].count === 0;
-
-      if (!isGlobalSuperadmin && !noWorkspacesExist) {
-        return reply.status(403).send({
-          error: {
-            code: "FORBIDDEN",
-            message: "Only the superadmin can create new workspaces.",
-            requestId: request.id,
-          },
-        });
+      // If no global superadmin exists yet, allow any user to create workspace
+      // and make them the global superadmin
+      // If global superadmin exists, only they can create new workspaces
+      if (!globalSuperadminExists) {
+        // First user becomes the global superadmin - allow creation
+      } else {
+        // Global superadmin exists, enforce restriction
+        // Check if the current user is the global superadmin
+        const isCurrentUserSuperadmin = await pool.query(
+          `SELECT 1 FROM workspace_members WHERE user_id = $1 AND role = 'superadmin' LIMIT 1`,
+          [principal.userId],
+        );
+        if (isCurrentUserSuperadmin.rows.length === 0) {
+          return reply.status(403).send({
+            error: {
+              code: "FORBIDDEN",
+              message: "Only the global superadmin can create new workspaces.",
+              requestId: request.id,
+            },
+          });
+        }
       }
 
       const body = createWorkspaceSchema.parse(request.body);
@@ -128,15 +136,21 @@ export const workspaceRoutes: FastifyPluginAsync<{
             [workspaceId, slug, name],
           );
 
-          // If this is the first user/workspace, make them superadmin.
-          // Otherwise, workspace creators get admin role on their new workspace.
-          const creatorRole = noWorkspacesExist ? 'superadmin' : 'admin';
-
-          await client.query(
-            `INSERT INTO workspace_members (workspace_id, user_id, role, joined_at)
-           VALUES ($1, $2, $3, now())`,
-            [workspaceId, principal.userId, creatorRole],
-          );
+          if (!globalSuperadminExists) {
+            // First user becomes the global superadmin on their workspace
+            await client.query(
+              `INSERT INTO workspace_members (workspace_id, user_id, role, joined_at)
+             VALUES ($1, $2, 'superadmin', now())`,
+              [workspaceId, principal.userId],
+            );
+          } else {
+            // Global superadmin creates workspace - they remain superadmin
+            await client.query(
+              `INSERT INTO workspace_members (workspace_id, user_id, role, joined_at)
+             VALUES ($1, $2, 'superadmin', now())`,
+              [workspaceId, principal.userId],
+            );
+          }
 
           // Auto-create public #general channel and add creator
           const genRes = await client.query(
@@ -1533,28 +1547,43 @@ export const workspaceRoutes: FastifyPluginAsync<{
     },
   );
 
-  // PATCH /workspaces/:workspaceId/members/:userId {role} (admin only)
+  // PATCH /workspaces/:workspaceId/members/:userId {role} (role management)
   fastify.patch(
     "/workspaces/:workspaceId/members/:userId",
     {
       ...openApiDoc({
         tags: ["Workspaces"],
-        summary: "Update workspace member role (admin only)",
+        summary: "Update workspace member role - superadmin can promote/demote, admin can only promote member→admin",
         bearerAuth: true,
         params: workspaceUserParamSchema,
         body: updateMemberRoleSchema,
         response: { 200: genericOkSchema },
       }),
-      preHandler: [requireAuth, requireWorkspaceMember, requireRole("admin")],
+      preHandler: [requireAuth, requireWorkspaceMember],
     },
     async (request, reply) => {
       const { workspaceId } = request.membership!;
       const { userId: targetUserId } = request.params as { userId?: string };
       const body = updateMemberRoleSchema.parse(request.body);
+      const callerRole = request.membership!.role;
 
       if (!targetUserId || !z.string().uuid().safeParse(targetUserId).success) {
         return reply.status(404).send({
           error: { code: "NOT_FOUND", message: "Member not found", requestId: request.id },
+        });
+      }
+
+      // Check if caller is superadmin or admin
+      const isSuperadmin = hasRole(callerRole, "superadmin");
+      const isAdmin = hasRole(callerRole, "admin");
+
+      if (!isSuperadmin && !isAdmin) {
+        return reply.status(403).send({
+          error: {
+            code: "FORBIDDEN",
+            message: "Only workspace admins and superadmins can change member roles",
+            requestId: request.id,
+          },
         });
       }
 
@@ -1571,6 +1600,32 @@ export const workspaceRoutes: FastifyPluginAsync<{
           if (!target) {
             return { error: "NOT_FOUND" as const };
           }
+
+          // Prevent admin from removing their own superadmin status via role change
+          if (!isSuperadmin && target.role === "superadmin") {
+            return { error: "CANNOT_CHANGE_SUPERADMIN_ROLE" as const };
+          }
+
+          // Admin can only promote member→admin, not admin→member or demote
+          if (isAdmin && !isSuperadmin) {
+            if (target.role === "admin" && body.role === "member") {
+              return { error: "ADMIN_CANNOT_DEMOTE_TO_MEMBER" as const };
+            }
+            if (target.role === "superadmin") {
+              return { error: "ADMIN_CANNOT_CHANGE_SUPERADMIN" as const };
+            }
+            // Allow member→admin promotion
+            if (target.role === "member" && body.role === "admin") {
+              // Valid promotion
+            } else if (target.role === "member" && body.role === "member") {
+              // No change needed
+            } else {
+              return { error: "ADMIN_CAN_ONLY_PROMOTE_MEMBER_TO_ADMIN" as const };
+            }
+          }
+
+          // Superadmin can do anything: member↔admin↔superadmin
+          // No restrictions for superadmin
 
           await client.query(
             `UPDATE workspace_members SET role = $1 WHERE workspace_id = $2 AND user_id = $3`,
@@ -1599,6 +1654,42 @@ export const workspaceRoutes: FastifyPluginAsync<{
         if (res.error === "NOT_FOUND") {
           return reply.status(404).send({
             error: { code: "NOT_FOUND", message: "Member not found", requestId: request.id },
+          });
+        }
+        if (res.error === "CANNOT_CHANGE_SUPERADMIN_ROLE") {
+          return reply.status(400).send({
+            error: {
+              code: "CANNOT_CHANGE_SUPERADMIN_ROLE",
+              message: "Only the global superadmin can change the superadmin role",
+              requestId: request.id,
+            },
+          });
+        }
+        if (res.error === "ADMIN_CANNOT_DEMOTE_TO_MEMBER") {
+          return reply.status(400).send({
+            error: {
+              code: "ADMIN_CANNOT_DEMOTE_TO_MEMBER",
+              message: "Admins can only promote members to admin, not demote",
+              requestId: request.id,
+            },
+          });
+        }
+        if (res.error === "ADMIN_CANNOT_CHANGE_SUPERADMIN") {
+          return reply.status(400).send({
+            error: {
+              code: "ADMIN_CANNOT_CHANGE_SUPERADMIN",
+              message: "Admins cannot change the superadmin's role",
+              requestId: request.id,
+            },
+          });
+        }
+        if (res.error === "ADMIN_CAN_ONLY_PROMOTE_MEMBER_TO_ADMIN") {
+          return reply.status(400).send({
+            error: {
+              code: "ADMIN_CAN_ONLY_PROMOTE_MEMBER_TO_ADMIN",
+              message: "Admins can only promote members to admin role",
+              requestId: request.id,
+            },
           });
         }
       }
