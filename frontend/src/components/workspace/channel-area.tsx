@@ -13,6 +13,7 @@ import {
   Menu,
   MessageSquare,
   MoreHorizontal,
+  NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
@@ -992,7 +993,7 @@ export function ChannelArea({
                 )}
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 @max-[420px]:gap-1 @max-[420px]:[&_button]:px-2">
                 <Button
                   variant={pinsOpen ? "primary" : "outline"}
                   size="sm"
@@ -1022,9 +1023,10 @@ export function ChannelArea({
                     onClick={toggleCanvas}
                     className="gap-1.5 text-xs hidden @min-[760px]:inline-flex"
                     aria-label={canvasOpen ? "Close canvas" : "Canvas"}
+                    title="Canvas"
                     aria-pressed={canvasOpen}
                   >
-                    <span>Canvas</span>
+                    <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 )}
 
@@ -1036,10 +1038,9 @@ export function ChannelArea({
                     onClick={() => setCatchMeUpOpen(true)}
                     className="gap-1.5 text-xs"
                     aria-label="Catch me up"
-                    title="Summarize channel activity"
+                    title="Catch me up: summarize channel activity"
                   >
-                    <Sparkles className="h-3.5 w-3.5 @min-[640px]:hidden" />
-                    <span className="hidden @min-[640px]:inline">Catch me up</span>
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 )}
 
@@ -1054,11 +1055,7 @@ export function ChannelArea({
                   aria-label="Search messages (Cmd+Shift+F)"
                   title="Search messages (⌘⇧F)"
                 >
-                  <Search className="h-3.5 w-3.5 @min-[900px]:hidden" />
-                  <span className="hidden @min-[900px]:inline">Search or jump…</span>
-                  <kbd className="hidden @min-[640px]:inline font-sans text-[11.5px] font-semibold">
-                    ⌘⇧F
-                  </kbd>
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
 
                 <button
@@ -1206,12 +1203,11 @@ export function ChannelArea({
               size="sm"
               data-testid="header-sign-out"
               onClick={() => void handleSignOut()}
-              className="gap-1.5 text-xs shrink-0"
+              className="gap-1.5 text-xs shrink-0 @max-[420px]:px-2"
               aria-label="Sign out"
               title="Sign out"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden @min-[1000px]:inline">Sign out</span>
             </Button>
           </header>
 

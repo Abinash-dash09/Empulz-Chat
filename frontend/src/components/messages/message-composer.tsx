@@ -47,6 +47,8 @@ import type { WorkspaceMemberDto } from "../../lib/workspace-api";
 import { useRealtimeStore } from "../../stores/realtime";
 import { PresenceDot } from "../workspace/presence-dot";
 import { EmojiPicker } from "./emoji-picker";
+import type { GifItemDto } from "../../lib/gif-api";
+import { joinTextAndGif } from "../../lib/gif-message";
 import { GifPickerPopover } from "./gif-picker-popover";
 import { getInitials } from "./message-list";
 import { parseMarkdownToTipTapContent, serializeTipTapToMarkdown } from "../../lib/tiptap-markdown";
@@ -473,6 +475,7 @@ export function MessageComposer({
   const [emojiSelectedIndex, setEmojiSelectedIndex] = useState(0);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [gifPickerOpen, setGifPickerOpen] = useState(false);
+  const [selectedGif, setSelectedGif] = useState<GifItemDto | null>(null);
   const [pickedMentions, setPickedMentions] = useState<
     Array<{ userId: string; displayName: string }>
   >([]);
@@ -1096,7 +1099,7 @@ export function MessageComposer({
 
   const handleSubmit = () => {
     const currentMd = editor ? serializeTipTapToMarkdown(editor.getJSON()) : body;
-    const trimmed = currentMd.trim();
+    const trimmed = joinTextAndGif(currentMd, selectedGif?.originalUrl);
     if (
       !trimmed ||
       trimmed.length > MAX_MESSAGE_BODY_LENGTH ||
@@ -1112,7 +1115,7 @@ export function MessageComposer({
       return;
     }
 
-    if (trimmed.startsWith("/") && workspaceId && channelId) {
+    if (!selectedGif && trimmed.startsWith("/") && workspaceId && channelId) {
       const spaceIdx = trimmed.indexOf(" ");
       const cmdToken = (spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx)).toLowerCase();
       const argText = spaceIdx === -1 ? "" : trimmed.slice(spaceIdx + 1);
@@ -1202,6 +1205,7 @@ export function MessageComposer({
       }
     }
     setPendingAttachments([]);
+    setSelectedGif(null);
     setAttachmentNotice(null);
     setBody("");
     setCursorPos(0);
@@ -1402,7 +1406,8 @@ export function MessageComposer({
     );
   }
 
-  const trimmedLength = body.trim().length;
+  const messageText = joinTextAndGif(body, selectedGif?.originalUrl);
+  const trimmedLength = messageText.length;
   const overLimit = trimmedLength > MAX_MESSAGE_BODY_LENGTH;
   const canSend =
     trimmedLength > 0 && !overLimit && !hasUploadingAttachment && cooldownSeconds === 0;
@@ -1757,8 +1762,9 @@ export function MessageComposer({
             <GifPickerPopover
               workspaceId={workspaceId}
               onSelect={(gif) => {
-                onSendMessage(gif.originalUrl, []);
+                setSelectedGif(gif);
                 setGifPickerOpen(false);
+                editor?.commands.focus();
               }}
               onClose={() => setGifPickerOpen(false)}
             />
@@ -1999,6 +2005,25 @@ export function MessageComposer({
           {attachmentNotice && (
             <div className="mb-2 text-[11px] text-danger" role="status">
               {attachmentNotice}
+            </div>
+          )}
+
+          {selectedGif && (
+            <div className="mb-2 w-fit relative" data-testid="selected-gif">
+              <img
+                src={selectedGif.previewUrl}
+                alt={selectedGif.title}
+                className="h-28 max-w-full rounded-xl border border-[var(--border-subtle)] object-contain bg-[var(--bg-canvas)]"
+              />
+              <button
+                type="button"
+                aria-label="Remove GIF"
+                title="Remove GIF"
+                onClick={() => setSelectedGif(null)}
+                className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] shadow-sm hover:text-danger cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
 
@@ -2659,9 +2684,9 @@ export function MessageComposer({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={scheduleSubmitting || !scheduleDateTime || !body.trim()}
+                  disabled={scheduleSubmitting || !scheduleDateTime || !messageText}
                   onClick={async () => {
-                    if (!scheduleDateTime || !body.trim()) return;
+                    if (!scheduleDateTime || !messageText) return;
                     const parsed = new Date(scheduleDateTime);
                     if (Number.isNaN(parsed.getTime())) {
                       useUiStore
@@ -2671,7 +2696,8 @@ export function MessageComposer({
                     }
                     setScheduleSubmitting(true);
                     try {
-                      await onScheduleMessage(body.trim(), parsed.toISOString());
+                      await onScheduleMessage(messageText, parsed.toISOString());
+                      setSelectedGif(null);
                       editor?.commands.clearContent(true);
                       setScheduleModalOpen(false);
                     } catch (err) {

@@ -1,3 +1,4 @@
+import { splitTextAndGif } from "./gif-message";
 import type { MessageDto } from "./message-cache";
 import { queryClient } from "./query-client";
 import {
@@ -14,7 +15,8 @@ const DEFAULT_PREFERENCE: ChannelNotificationPreferenceDto = { level: "all", mut
 /** One line of plain text. One-time messages never reveal what they say. */
 export function getMessagePreview(msg: MessageDto): string {
   if (msg.isOneTimeView) return "Sent a one-time message";
-  const text = (msg.body ?? "")
+  const { text: body, gifUrl } = splitTextAndGif(msg.body);
+  const text = body
     .replace(/```/g, " ")
     .replace(/^\s*(?:#{1,3}|>|[-*]|\d+\.)\s+/gm, "")
     .replace(/\*\*|__|~~|`/g, "")
@@ -23,6 +25,7 @@ export function getMessagePreview(msg: MessageDto): string {
   if (text) {
     return text.length > PREVIEW_MAX_LENGTH ? `${text.slice(0, PREVIEW_MAX_LENGTH)}…` : text;
   }
+  if (gifUrl) return "Sent a GIF";
   return msg.attachments?.length ? "Sent a file" : "Sent a message";
 }
 
