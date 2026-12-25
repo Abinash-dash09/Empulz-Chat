@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "../components/ui/button";
+import { LightsSwitch } from "../components/newyear/lights-switch";
 import { WorkspaceRail } from "../components/workspace/workspace-rail";
 import { ChannelSidebar } from "../components/workspace/channel-sidebar";
 import { ChannelArea } from "../components/workspace/channel-area";
@@ -493,6 +494,8 @@ export function WorkspaceShell() {
         </div>
       )}
 
+      <LightsSwitch />
+
       {/* Phone (<640px) Compact Workspace & Navigation Bar */}
       <div className="sm:hidden flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-rail)] text-[var(--text-primary)] shrink-0">
         <button
@@ -589,7 +592,7 @@ export function WorkspaceShell() {
         </div>
 
         {/* Zone 3: Main Viewport */}
-        <div className="glass-panel max-sm:border-0 sm:rounded-[20px] flex-1 flex flex-col min-w-0 h-full relative overflow-hidden">
+        <div className="glass-panel chat-stage max-sm:border-0 sm:rounded-[20px] flex-1 flex flex-col min-w-0 h-full relative overflow-hidden">
           {!tourDismissed && (
             <section
               aria-label="Quick start tour"

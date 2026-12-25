@@ -14,6 +14,7 @@ import {
   MessageSquarePlus,
   Plus,
   Search,
+  Settings,
   Shield,
   ShieldPlus,
   SidebarOpen,
@@ -1263,14 +1264,15 @@ export function ChannelSidebar({
               </div>
             </button>
 
-            <div className="flex items-center gap-0.5 shrink-0">
+            {/* On phones the workspace rail, which has the settings button, is hidden */}
+            <div className="flex sm:hidden items-center shrink-0">
               <Link
                 to="/settings/profile"
                 aria-label="Profile and session settings"
-                title="Profile & Active Sessions"
-                className="h-7 px-1.5 rounded-md text-[11.5px] font-semibold text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                title="Settings"
+                className="h-9 w-9 rounded-full text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
               >
-                Settings
+                <Settings className="h-4 w-4" aria-hidden="true" />
               </Link>
             </div>
           </div>

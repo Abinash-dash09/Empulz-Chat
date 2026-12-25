@@ -165,8 +165,7 @@ describe("MessageList inline role pill", () => {
       );
 
       const msgRow = container.querySelector('[data-message-id="msg-1"]') as HTMLElement;
-      const infoBtn = within(msgRow).getByRole("button", { name: "Message info" });
-      const toolbar = infoBtn.parentElement as HTMLElement;
+      const toolbar = within(msgRow).getByRole("group", { name: "Message actions" });
 
       expect(toolbar).toHaveClass("opacity-0");
       expect(toolbar).toHaveClass("pointer-events-none");
@@ -175,6 +174,9 @@ describe("MessageList inline role pill", () => {
       fireEvent.click(msgRow);
       expect(toolbar).toHaveClass("opacity-100");
       expect(toolbar).toHaveClass("pointer-events-auto");
+      fireEvent.click(within(toolbar).getByRole("button", { name: "More actions" }));
+      expect(screen.getByRole("menuitem", { name: "Message info" })).toBeInTheDocument();
+      fireEvent.click(within(toolbar).getByRole("button", { name: "More actions" }));
 
       // Tap again -> toolbar hides
       fireEvent.click(msgRow);
