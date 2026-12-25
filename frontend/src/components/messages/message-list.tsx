@@ -228,6 +228,20 @@ export function MessageList({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef(true);
   const prevTailIdRef = useRef<string | null>(null);
+
+  const hasPendingMessages = useMemo(
+    () => messages.some((m) => m.optimisticStatus === "pending"),
+    [messages],
+  );
+  const [sendingNowMs, setSendingNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!hasPendingMessages) return;
+    setSendingNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setSendingNowMs(Date.now());
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [hasPendingMessages]);
   const prependAnchorRef = useRef<{
     scrollHeight: number;
     scrollTop: number;
@@ -406,7 +420,7 @@ export function MessageList({
           cb(rect);
         }
       }),
-    getItemKey: (index) => messages[index]?.id ?? index,
+    getItemKey: (index) => messages[index]?.clientMsgId ?? messages[index]?.id ?? index,
   });
   const virtualItems = rowVirtualizer.getVirtualItems();
 
@@ -1172,23 +1186,24 @@ export function MessageList({
                                       })()}
                                     </span>
                                   )}
-                                  {isPending && (
-                                    <span className="inline-flex items-center gap-1.5 text-[11px] text-primary">
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                      <span>sending...</span>
-                                      {msg.clientMsgId &&
-                                        heldClientMsgIds?.has(msg.clientMsgId) &&
-                                        onUndoSend && (
-                                          <button
-                                            type="button"
-                                            onClick={() => onUndoSend(msg.clientMsgId!)}
-                                            className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                                          >
-                                            Undo
-                                          </button>
-                                        )}
-                                    </span>
-                                  )}
+                                  {isPending &&
+                                    sendingNowMs - new Date(msg.createdAt).getTime() >= 1000 && (
+                                      <span className="inline-flex items-center gap-1.5 text-[11px] leading-none text-primary">
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                        <span>sending...</span>
+                                        {msg.clientMsgId &&
+                                          heldClientMsgIds?.has(msg.clientMsgId) &&
+                                          onUndoSend && (
+                                            <button
+                                              type="button"
+                                              onClick={() => onUndoSend(msg.clientMsgId!)}
+                                              className="rounded px-1 text-[11px] leading-none font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                            >
+                                              Undo
+                                            </button>
+                                          )}
+                                      </span>
+                                    )}
                                 </div>
                               );
                             })()}
@@ -1332,23 +1347,25 @@ export function MessageList({
                             </div>
                           )}
 
-                          {grouped && isPending && (
-                            <div className="mt-0.5 inline-flex items-center gap-1.5 text-[11px] text-primary">
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                              <span>sending...</span>
-                              {msg.clientMsgId &&
-                                heldClientMsgIds?.has(msg.clientMsgId) &&
-                                onUndoSend && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onUndoSend(msg.clientMsgId!)}
-                                    className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                                  >
-                                    Undo
-                                  </button>
-                                )}
-                            </div>
-                          )}
+                          {grouped &&
+                            isPending &&
+                            sendingNowMs - new Date(msg.createdAt).getTime() >= 1000 && (
+                              <div className="pointer-events-auto absolute right-4 top-1.5 z-10 inline-flex items-center gap-1.5 text-[11px] leading-none text-primary">
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                <span>sending...</span>
+                                {msg.clientMsgId &&
+                                  heldClientMsgIds?.has(msg.clientMsgId) &&
+                                  onUndoSend && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onUndoSend(msg.clientMsgId!)}
+                                      className="rounded px-1 text-[11px] leading-none font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                    >
+                                      Undo
+                                    </button>
+                                  )}
+                              </div>
+                            )}
 
                           {!isDeleted &&
                             msg.body &&
