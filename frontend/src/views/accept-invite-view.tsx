@@ -56,7 +56,7 @@ export function AcceptInviteView() {
       await queryClient.invalidateQueries({ queryKey: workspaceKeys.all, refetchType: "all" });
       setLastWorkspaceId(res.workspaceId);
       showToast(`Joined ${inviteQuery.data?.workspace.name ?? "workspace"}`);
-      navigate(`/w/${res.workspaceId}`, { replace: true });
+      navigate(`/w/${res.workspaceId}`, { replace: true, state: { offerPasskey: true } });
     } catch (err) {
       if (err instanceof ApiError) {
         setAcceptError(err.message);

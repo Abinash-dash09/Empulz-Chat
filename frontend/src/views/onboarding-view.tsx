@@ -95,7 +95,7 @@ export function OnboardingView() {
       const res = await redeemInviteToken(token);
       await queryClient.invalidateQueries({ queryKey: workspaceKeys.all, refetchType: "all" });
       setLastWorkspaceId(res.workspaceId);
-      navigate(`/w/${res.workspaceId}`, { replace: true });
+      navigate(`/w/${res.workspaceId}`, { replace: true, state: { offerPasskey: true } });
     } catch (err) {
       if (err instanceof ApiError && err.statusCode === 429) {
         setJoinError(
@@ -132,7 +132,7 @@ export function OnboardingView() {
         res.welcomeChannelId
           ? `/w/${res.workspaceId}/c/${res.welcomeChannelId}`
           : `/w/${res.workspaceId}`,
-        { replace: true },
+        { replace: true, state: { offerPasskey: true } },
       );
     } catch (err) {
       if (err instanceof ApiError && err.statusCode === 429) {

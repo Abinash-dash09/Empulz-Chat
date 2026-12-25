@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
 import {
   AtSign,
   Hash,
@@ -25,7 +26,9 @@ import { PinnedMessagesDrawer } from "../components/chat/pinned-messages-drawer"
 import { ChannelCanvasDrawer } from "../components/workspace/channel-canvas-drawer";
 import { SavedItemsDrawer } from "../components/workspace/drawers/saved-items-drawer";
 import { MessageSearchModal } from "../components/workspace/message-search-modal";
+import { PasskeyOfferDialog } from "../components/auth/passkey-offer-dialog";
 import { ApiError } from "../lib/api-client";
+import { listPasskeys } from "../lib/passkeys";
 import {
   clearWorkspaceCache,
   getChannel,
@@ -55,8 +58,37 @@ import {
 
 export function WorkspaceShell() {
   const { workspaceId, channelId } = useParams<{ workspaceId: string; channelId?: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+
+  const [passkeyOfferOpen, setPasskeyOfferOpen] = useState(false);
+  const passkeyOfferCheckedRef = useRef(false);
+
+  useEffect(() => {
+    const rawState = location.state as Record<string, unknown> | null;
+    if (!channelId || !rawState?.offerPasskey || passkeyOfferCheckedRef.current) return;
+    passkeyOfferCheckedRef.current = true;
+
+    const restState = { ...rawState };
+    delete restState.offerPasskey;
+    navigate(location.pathname + location.search, {
+      replace: true,
+      state: Object.keys(restState).length > 0 ? restState : null,
+    });
+
+    if (!browserSupportsWebAuthn()) return;
+
+    listPasskeys()
+      .then((passkeys) => {
+        if (passkeys.length === 0) {
+          setPasskeyOfferOpen(true);
+        }
+      })
+      .catch(() => {
+        // Do not show offer on error
+      });
+  }, [channelId, location.pathname, location.search, location.state, navigate]);
 
   const currentUserId = useAuthStore((s) => s.user?.id ?? "");
   const tourStorageKey = `empulz_tour_dismissed_${currentUserId || "anon"}`;
@@ -413,7 +445,7 @@ export function WorkspaceShell() {
     const general = activeNonArchived.find((c) => c.type !== "dm" && c.name === "general");
     const target = general ?? activeNonArchived[0];
     if (target) {
-      return <Navigate to={`/w/${workspaceId}/c/${target.id}`} replace />;
+      return <Navigate to={`/w/${workspaceId}/c/${target.id}`} replace state={location.state} />;
     }
   }
 
@@ -1002,6 +1034,18 @@ export function WorkspaceShell() {
             if (targetMessageId) {
               useUiStore.getState().triggerJumpHighlight(targetMessageId);
             }
+          }}
+        />
+
+        <PasskeyOfferDialog
+          open={passkeyOfferOpen}
+          onSuccess={() => {
+            setPasskeyOfferOpen(false);
+            showToast("Passkey created");
+          }}
+          onSkip={() => {
+            setPasskeyOfferOpen(false);
+            showToast("You can add a passkey anytime from Profile.");
           }}
         />
       </div>
