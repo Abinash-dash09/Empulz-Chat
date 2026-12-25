@@ -29,6 +29,7 @@ import { HEALTH_BASE_URL } from "../../lib/env";
 import { PollCard } from "./poll-card";
 import { BlockKitRenderer } from "./blocks/block-kit-renderer";
 import { ForwardMessageModal } from "./forward-message-modal";
+import { MessageReceiptsModal } from "./message-receipts-modal";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import {
   messageKeys,
@@ -235,6 +236,20 @@ export function MessageList({
   const lastScrollRef = useRef({ top: 0, height: 0 });
   const nearBottomRef = useRef(true);
   const prevTailIdRef = useRef<string | null>(null);
+
+  const hasPendingMessages = useMemo(
+    () => messages.some((m) => m.optimisticStatus === "pending"),
+    [messages],
+  );
+  const [sendingNowMs, setSendingNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!hasPendingMessages) return;
+    setSendingNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setSendingNowMs(Date.now());
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [hasPendingMessages]);
   const prependAnchorRef = useRef<{
     scrollHeight: number;
     scrollTop: number;
@@ -250,7 +265,6 @@ export function MessageList({
 
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [tappedMsgId, setTappedMsgId] = useState<string | null>(null);
   const [lightboxAttachment, setLightboxAttachment] = useState<AttachmentDto | null>(null);
   const [lightboxZoom, setLightboxZoom] = useState(100);
   const [mentionProfileUserId, setMentionProfileUserId] = useState<string | null>(null);
@@ -326,6 +340,8 @@ export function MessageList({
   const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({});
   const [revealingSecretIds, setRevealingSecretIds] = useState<Record<string, boolean>>({});
   const [forwardTargetMsg, setForwardTargetMsg] = useState<CachedMessage | null>(null);
+  const [receiptTargetMsg, setReceiptTargetMsg] = useState<CachedMessage | null>(null);
+  const [touchToolbarMsgId, setTouchToolbarMsgId] = useState<string | null>(null);
 
   const handleRevealSecret = async (messageId: string) => {
     if (!workspaceId || revealingSecretIds[messageId]) return;
@@ -409,7 +425,7 @@ export function MessageList({
           cb(rect);
         }
       }),
-    getItemKey: (index) => messages[index]?.id ?? index,
+    getItemKey: (index) => messages[index]?.clientMsgId ?? messages[index]?.id ?? index,
   });
   const virtualItems = rowVirtualizer.getVirtualItems();
 
@@ -792,8 +808,21 @@ export function MessageList({
                   ) : (
                     <div
                       data-message-id={msg.id}
-                      onPointerUp={(event) => {
-                        if (event.pointerType === "touch") setTappedMsgId(msg.id);
+                      onClick={(e) => {
+                        if (
+                          typeof window === "undefined" ||
+                          typeof window.matchMedia !== "function" ||
+                          !window.matchMedia("(hover: none)").matches
+                        ) {
+                          return;
+                        }
+                        const target = e.target as HTMLElement | null;
+                        // Menus open in a portal, so their clicks arrive here too
+                        if (!target || !e.currentTarget.contains(target)) return;
+                        if (target.closest("a, button, input, textarea, video, audio, img")) {
+                          return;
+                        }
+                        setTouchToolbarMsgId((cur) => (cur === msg.id ? null : msg.id));
                       }}
                       className={`glass-card group relative max-w-[560px] rounded-2xl px-3 transition-colors hover:border-primary/40 ${
                         grouped ? "py-1.5" : "py-2 mt-1.5"
@@ -807,7 +836,7 @@ export function MessageList({
                           isSaved={isSaved}
                           isOwn={isOwn}
                           floating={grouped}
-                          forceVisible={tappedMsgId === msg.id}
+                          forceVisible={touchToolbarMsgId === msg.id}
                           onReact={canReact ? (emoji) => toggleReaction(msg, emoji) : undefined}
                           onReply={canReplyInThread ? () => onOpenThread!(msg.id) : undefined}
                           onEdit={canEdit ? () => startEdit(msg) : undefined}
@@ -830,6 +859,14 @@ export function MessageList({
                           }
                           onCopy={
                             msg.body && !msg.isOneTimeView ? () => void copyMessage(msg) : undefined
+                          }
+                          onInfo={
+                            workspaceId &&
+                            !msg.parentId &&
+                            !msg.isOneTimeView &&
+                            !msg.ephemeralExpiresAt
+                              ? () => setReceiptTargetMsg(msg)
+                              : undefined
                           }
                           onReplyPrivately={
                             onReplyPrivately ? () => void onReplyPrivately(msg) : undefined
@@ -920,23 +957,24 @@ export function MessageList({
                                       })()}
                                     </span>
                                   )}
-                                  {isPending && (
-                                    <span className="inline-flex items-center gap-1.5 text-[11px] text-primary">
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                      <span>sending...</span>
-                                      {msg.clientMsgId &&
-                                        heldClientMsgIds?.has(msg.clientMsgId) &&
-                                        onUndoSend && (
-                                          <button
-                                            type="button"
-                                            onClick={() => onUndoSend(msg.clientMsgId!)}
-                                            className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                                          >
-                                            Undo
-                                          </button>
-                                        )}
-                                    </span>
-                                  )}
+                                  {isPending &&
+                                    sendingNowMs - new Date(msg.createdAt).getTime() >= 1000 && (
+                                      <span className="inline-flex items-center gap-1.5 text-[11px] leading-none text-primary">
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                        <span>sending...</span>
+                                        {msg.clientMsgId &&
+                                          heldClientMsgIds?.has(msg.clientMsgId) &&
+                                          onUndoSend && (
+                                            <button
+                                              type="button"
+                                              onClick={() => onUndoSend(msg.clientMsgId!)}
+                                              className="rounded px-1 text-[11px] leading-none font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                            >
+                                              Undo
+                                            </button>
+                                          )}
+                                      </span>
+                                    )}
                                 </div>
                               );
                             })()}
@@ -1080,23 +1118,25 @@ export function MessageList({
                             </div>
                           )}
 
-                          {grouped && isPending && (
-                            <div className="mt-0.5 inline-flex items-center gap-1.5 text-[11px] text-primary">
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                              <span>sending...</span>
-                              {msg.clientMsgId &&
-                                heldClientMsgIds?.has(msg.clientMsgId) &&
-                                onUndoSend && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onUndoSend(msg.clientMsgId!)}
-                                    className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                                  >
-                                    Undo
-                                  </button>
-                                )}
-                            </div>
-                          )}
+                          {grouped &&
+                            isPending &&
+                            sendingNowMs - new Date(msg.createdAt).getTime() >= 1000 && (
+                              <div className="pointer-events-auto absolute right-4 top-1.5 z-10 inline-flex items-center gap-1.5 text-[11px] leading-none text-primary">
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                <span>sending...</span>
+                                {msg.clientMsgId &&
+                                  heldClientMsgIds?.has(msg.clientMsgId) &&
+                                  onUndoSend && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onUndoSend(msg.clientMsgId!)}
+                                      className="rounded px-1 text-[11px] leading-none font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                    >
+                                      Undo
+                                    </button>
+                                  )}
+                              </div>
+                            )}
 
                           {!isDeleted &&
                             msg.body &&
@@ -1670,6 +1710,17 @@ export function MessageList({
           }}
           workspaceId={workspaceId}
           message={forwardTargetMsg}
+        />
+      )}
+      {workspaceId && receiptTargetMsg && (
+        <MessageReceiptsModal
+          open
+          onOpenChange={(open) => {
+            if (!open) setReceiptTargetMsg(null);
+          }}
+          workspaceId={workspaceId}
+          channelId={receiptTargetMsg.channelId}
+          messageId={receiptTargetMsg.id}
         />
       )}
     </div>

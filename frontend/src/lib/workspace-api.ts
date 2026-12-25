@@ -18,6 +18,7 @@ import type {
   UpdateWebhookInput,
   WebhookDto,
   WorkspaceRole,
+  WorkspaceTeam,
 } from "@empulz/shared";
 import { apiClient } from "./api-client";
 import { clearWorkspaceMessageCaches } from "./message-cache";
@@ -42,6 +43,7 @@ export interface WorkspaceMemberDto {
   displayName: string;
   avatarUrl: string | null;
   role: WorkspaceRole;
+  team?: WorkspaceTeam | null;
   isGuest?: boolean;
   guestExpiresAt?: string | null;
   timeoutUntil?: string | null;
@@ -114,6 +116,7 @@ export interface PublicOrPrivateChannelDto {
   categoryId?: string | null;
   isAnnouncement?: boolean;
   isDefault?: boolean;
+  isListed?: boolean;
   slowModeSeconds?: number;
   isFrozen?: boolean;
   position?: number;
@@ -165,6 +168,7 @@ export interface ChannelMemberDto {
   displayName: string;
   email?: string;
   role: WorkspaceRole;
+  team?: WorkspaceTeam | null;
   isGuest?: boolean;
   guestExpiresAt?: string | null;
   timeoutUntil?: string | null;
@@ -414,6 +418,7 @@ export async function createChannel(
     categoryId?: string | null;
     isAnnouncement?: boolean;
     isDefault?: boolean;
+    isListed?: boolean;
     slowModeSeconds?: number;
     position?: number;
   },
@@ -977,6 +982,13 @@ export interface WorkspaceExportDto {
   createdAt: string;
 }
 
+export async function deleteWorkspace(workspaceId: string, confirmation: string): Promise<void> {
+  await apiClient<{ status: string }>(`/workspaces/${workspaceId}`, {
+    method: "DELETE",
+    body: JSON.stringify({ confirmation }),
+  });
+}
+
 export async function requestWorkspaceExport(workspaceId: string): Promise<WorkspaceExportDto> {
   const data = await apiClient<{ export: WorkspaceExportDto }>(
     `/workspaces/${workspaceId}/export`,
@@ -1010,4 +1022,35 @@ export async function freezeChannel(
     },
   );
   return data.channel;
+}
+
+export async function redeemTeamCode(code: string): Promise<{
+  workspaceId: string;
+  welcomeChannelId: string | null;
+  role: WorkspaceRole;
+  team: WorkspaceTeam | null;
+}> {
+  return apiClient<{
+    workspaceId: string;
+    welcomeChannelId: string | null;
+    role: WorkspaceRole;
+    team: WorkspaceTeam | null;
+  }>("/team-codes/redeem", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+}
+
+export async function updateWorkspaceMemberTeam(
+  workspaceId: string,
+  userId: string,
+  team: WorkspaceTeam | null,
+): Promise<{ userId: string; team: WorkspaceTeam | null }> {
+  return apiClient<{ userId: string; team: WorkspaceTeam | null }>(
+    `/workspaces/${workspaceId}/members/${userId}/team`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ team }),
+    },
+  );
 }

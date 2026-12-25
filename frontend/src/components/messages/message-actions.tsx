@@ -12,6 +12,7 @@ import {
   Bookmark,
   Copy,
   Forward,
+  Info,
   MailX,
   MoreHorizontal,
   Pencil,
@@ -47,6 +48,8 @@ interface MessageActionsProps {
   onRemind?: (input: ReminderInput, label: string) => void;
   onCopy?: () => void;
   onReplyPrivately?: () => void;
+  /** Who received and read the message */
+  onInfo?: () => void;
   isOwn: boolean;
 }
 
@@ -313,7 +316,8 @@ export function MessageActions(props: MessageActionsProps) {
     props.onForward ||
     props.onRemind ||
     props.onCopy ||
-    props.onReplyPrivately,
+    props.onReplyPrivately ||
+    props.onInfo,
   );
 
   return (
@@ -322,7 +326,7 @@ export function MessageActions(props: MessageActionsProps) {
       aria-label="Message actions"
       className={`absolute right-2.5 z-10 flex items-center gap-1.5 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 ${
         props.floating ? "-top-3.5" : "top-2"
-      } ${open || props.forceVisible ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      } ${open || props.forceVisible ? "opacity-100 pointer-events-auto" : "pointer-events-none opacity-0"}`}
     >
       {props.onReact && (
         <ActionButton
@@ -428,6 +432,9 @@ export function MessageActions(props: MessageActionsProps) {
                   disabledReason={props.isOwn ? "You wrote this message" : undefined}
                   onClick={run(props.onReplyPrivately)}
                 />
+              )}
+              {props.onInfo && (
+                <MenuItem icon={Info} label="Message info" onClick={run(props.onInfo)} />
               )}
             </div>
           )}

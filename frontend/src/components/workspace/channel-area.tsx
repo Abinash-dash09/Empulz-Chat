@@ -51,6 +51,7 @@ import {
   mergePage,
   messageKeys,
   pinKeys,
+  reconcileFetchedCache,
   toggleOptimisticReaction,
   type CachedMessage,
   type ChannelMessageCache,
@@ -218,14 +219,22 @@ export function ChannelArea({
       ? channel.name || groupMembers.map((m) => m.displayName).join(", ") || "Group Direct Message"
       : (channel.otherUser?.displayName ?? "Direct Message")
     : channel.name;
-  const cacheKey = messageKeys.channel(workspaceId, channel.id);
+  const cacheKey = useMemo(
+    () => messageKeys.channel(workspaceId, channel.id),
+    [workspaceId, channel.id],
+  );
 
   const messagesQuery = useQuery<ChannelMessageCache>({
     queryKey: cacheKey,
     queryFn: async () => {
+      const snapshot = queryClient.getQueryData<ChannelMessageCache>(cacheKey);
       const res = await listMessages(workspaceId, channel.id, { limit: 50 });
-      const prev = queryClient.getQueryData<ChannelMessageCache>(cacheKey);
-      return mergePage(prev, res.messages, { hasMore: res.hasMore, replaceAll: true });
+      const merged = mergePage(snapshot, res.messages, {
+        hasMore: res.hasMore,
+        replaceAll: true,
+      });
+      const latest = queryClient.getQueryData<ChannelMessageCache>(cacheKey);
+      return reconcileFetchedCache(snapshot, latest, merged);
     },
     enabled: !isVirtualMeetingChannel,
     retry: false,
@@ -272,7 +281,7 @@ export function ChannelArea({
   );
 
   const savedMessagesQuery = useQuery({
-    queryKey: workspaceKeys.savedMessages(workspaceId),
+    queryKey: [...workspaceKeys.savedMessages(workspaceId), "ids"],
     queryFn: async () => {
       try {
         return await listSavedMessages(workspaceId, null, 50);
@@ -383,7 +392,9 @@ export function ChannelArea({
         listChannelEvents,
         currentUserId,
       );
-      queryClient.setQueryData<ChannelMessageCache>(cacheKey, next);
+      queryClient.setQueryData<ChannelMessageCache>(cacheKey, (latest) =>
+        reconcileFetchedCache(current, latest, next),
+      );
     } catch {
       // Transient catch-up failure leaves existing cache intact
     }
