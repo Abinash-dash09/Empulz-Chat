@@ -8,6 +8,7 @@ import { Palette } from "lucide-react";
 import { NEW_YEAR_ASSETS } from "../../assets/newyear";
 import { usePointerMotion } from "../../hooks/usePointerMotion";
 import { useSkinStore } from "../../stores/skin";
+import { LandingSound } from "./landing-sound";
 
 const navWidths: Record<string, string> = {
   Product: "min-[900px]:w-[calc(144.466*var(--u))]",
@@ -189,6 +190,10 @@ export function NewYearLanding({ menus, features, open }: NewYearLandingProps) {
                 />
                 <span className="hidden min-[900px]:inline">Theme</span>
               </button>
+              <LandingSound
+                className={`${pill} ${glassPill} w-11 min-[900px]:size-[calc(55.922*var(--u))]`}
+                iconClass="size-4 shrink-0 min-[900px]:size-[calc(23*var(--u))]"
+              />
               <Link
                 to="/login"
                 className={`${pill} bg-[#ffe3d9] px-3 font-bold-face font-bold text-[#211417] hover:bg-white min-[400px]:px-4 min-[900px]:h-[calc(55.922*var(--u))] min-[900px]:w-[calc(135.146*var(--u))] min-[900px]:px-0 min-[900px]:text-[calc(20.971*var(--u))]`}

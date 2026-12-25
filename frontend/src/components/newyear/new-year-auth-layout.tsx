@@ -1,34 +1,45 @@
-import type { CSSProperties } from "react";
+import { useRef, type CSSProperties } from "react";
 import { Link } from "react-router";
 import { ASSETS } from "../../assets/marketing";
 import { NEW_YEAR_ASSETS } from "../../assets/newyear";
+import { usePointerMotion } from "../../hooks/usePointerMotion";
 import type { AuthPageLayoutProps } from "../marketing/AuthPageLayout";
+import { NewYearSky } from "./new-year-sky";
 
 const FOOTER_LINK =
   "inline-flex min-h-11 items-center whitespace-nowrap hover:underline desk:min-h-0";
 const BADGES = [
-  { label: "👥 @Team", place: "desk:ml-[calc(28.71*var(--d))] desk:w-[calc(163.062*var(--d))]" },
+  {
+    label: "👥 @Team",
+    depth: 12,
+    place: "desk:ml-[calc(28.71*var(--d))] desk:w-[calc(163.062*var(--d))]",
+  },
   {
     label: "⚡ Let's sync!",
+    depth: 18,
     place:
       "desk:mt-[calc(18.37*var(--d))] desk:ml-[calc(168.81*var(--d))] desk:w-[calc(190.622*var(--d))]",
   },
   {
     label: "📊",
+    depth: -14,
     place:
       "desk:mt-[calc(12.63*var(--d))] desk:ml-[calc(80.38*var(--d))] desk:w-[calc(87.273*var(--d))]",
   },
 ];
-const delay = (seconds: number) => ({ "--delay": `${seconds}s` }) as CSSProperties;
+const delay = (seconds: number): CSSProperties => ({ "--delay": `${seconds}s` }) as CSSProperties;
 
 /** New Year look of the sign-in and create-account pages. --d is one unit of a 1920 x 1080 artboard. */
 export function NewYearAuthLayout(props: AuthPageLayoutProps) {
   // The first half of the accent line is orange, the rest is white.
   const words = props.accent.split(" ");
   const half = Math.ceil(words.length / 2);
+  const pageRef = useRef<HTMLDivElement>(null);
+  usePointerMotion(pageRef);
 
   return (
     <div
+      ref={pageRef}
       data-theme="dark"
       className="marketing-page @container min-h-dvh w-full overflow-x-clip bg-[#171433] font-regular text-white"
     >
@@ -42,6 +53,7 @@ export function NewYearAuthLayout(props: AuthPageLayoutProps) {
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 left-0 -z-10 w-full bg-linear-to-r from-[#120f35cc] to-[#120f354d] desk:w-[47.85%] desk:to-[#120f3500]"
         />
+        <NewYearSky />
 
         <div className="relative flex min-h-dvh flex-col gap-6 px-5 pt-5 pb-8 sm:px-9 desk:h-[calc(1080*var(--d))] desk:min-h-0 desk:w-[calc(1920*var(--d))] desk:shrink-0 desk:gap-0 desk:px-0 desk:pt-[calc(28*var(--d))] desk:pb-[calc(45*var(--d))]">
           <header className="enter-fade self-start desk:ml-[calc(117*var(--d))]">
@@ -96,10 +108,17 @@ export function NewYearAuthLayout(props: AuthPageLayoutProps) {
                 aria-label="Workspace highlights"
                 className="mt-5 flex flex-wrap items-start gap-2 desk:mt-[calc(36*var(--d))] desk:flex-nowrap desk:gap-0"
               >
-                {BADGES.map(({ label, place }) => (
+                {BADGES.map(({ label, place, depth }, index) => (
                   <li
                     key={label}
-                    className={`flex h-[calc(55.12*var(--d))] items-center justify-center rounded-[calc(9.187*var(--d))] border border-[#ff9a5a] bg-[#5a3550bf] px-3 text-[max(14px,calc(20.67*var(--d)))] font-semi whitespace-nowrap desk:px-0 ${place}`}
+                    data-depth={depth}
+                    style={
+                      {
+                        ...delay(index * 0.5),
+                        "--float-time": `${2.6 + index * 0.5}s`,
+                      } as CSSProperties
+                    }
+                    className={`floating flex h-[calc(55.12*var(--d))] items-center justify-center rounded-[calc(9.187*var(--d))] border border-[#ff9a5a] bg-[#5a3550bf] px-3 text-[max(14px,calc(20.67*var(--d)))] font-semi whitespace-nowrap desk:px-0 ${place}`}
                   >
                     {label}
                   </li>
@@ -109,8 +128,12 @@ export function NewYearAuthLayout(props: AuthPageLayoutProps) {
                 style={delay(0.25)}
                 className="enter-fade mt-4 w-fit -rotate-8 font-caveat text-[42px] leading-[0.94] whitespace-nowrap text-[#ffe2a8] text-shadow-[0_0_0.226em_#ff8a20cc] desk:absolute desk:top-[calc(64*var(--d))] desk:left-[calc(783*var(--d))] desk:mt-0 desk:text-[calc(71.196*var(--d))]"
               >
-                <p className="ml-[0.583em]">Happy</p>
-                <p>New Year!</p>
+                <div data-depth={-16}>
+                  <div className="ny-greeting">
+                    <p className="ml-[0.583em]">Happy</p>
+                    <p>New Year!</p>
+                  </div>
+                </div>
               </div>
             </div>
 

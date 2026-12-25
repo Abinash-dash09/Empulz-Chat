@@ -36,6 +36,7 @@
   --festive-line: #ff6a10;
   --festive-text: #b03e00;
   --app-base: #edd9db;
+  --stage-tint: rgba(255, 244, 236, 0.58);
 }
 
 :root[data-skin="newyear"].dark,
@@ -63,6 +64,7 @@
   --glass-edge: rgba(232, 181, 160, 0.35);
   --festive-text: #ff8a42;
   --app-base: #171433;
+  --stage-tint: linear-gradient(135deg, rgba(62, 30, 14, 0.76), rgba(66, 32, 15, 0.66));
 }
 
 [data-skin="newyear"] body {
@@ -83,14 +85,24 @@
     linear-gradient(rgb(8 7 27 / 0.6), rgb(8 7 27 / 0.6)), url("../assets/newyear/chat-dark.png");
 }
 
-/* The chat sits straight on the picture; only its cards are glass. */
+/* The chat sits on a tinted, softly blurred sheet, so it stands out from the picture. The blur is on
+   ::before because on the panel itself it would trap the drawers, which are position: fixed. */
 [data-skin="newyear"] .chat-stage {
   background: none;
-  border-color: transparent;
 }
 
-[data-skin="newyear"] .chat-stage main > header {
-  border-color: transparent;
+[data-skin="newyear"] .chat-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--stage-tint);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+}
+
+[data-skin="newyear"] .chat-stage > * {
+  position: relative;
 }
 
 [data-skin="newyear"] :is(nav.glass-panel, .chat-composer, .today-card) {
@@ -132,4 +144,81 @@
 
 [data-skin="newyear"] .marketing-page input[autocomplete$="password"] {
   background-image: url("../assets/newyear/icon-lock.svg");
+}
+
+/* Moving sky of the sign-in pages. Everything starts invisible, so it stays hidden when the user
+   prefers reduced motion. */
+.ny-snow {
+  opacity: 0;
+  animation: ny-snow var(--time) linear var(--delay) infinite;
+}
+
+.ny-star {
+  opacity: 0;
+  box-shadow: 0 0 6px 1px rgb(255 226 168 / 0.8);
+  animation: ny-star var(--time) ease-in-out var(--delay) infinite alternate;
+}
+
+.ny-firework {
+  opacity: 0;
+  translate: -50% -50%;
+  filter: drop-shadow(0 0 5px rgb(255 190 120 / 0.65));
+  animation: ny-firework 5.6s ease-out var(--delay) infinite;
+}
+
+.ny-greeting {
+  animation: ny-greeting 2.6s ease-in-out infinite alternate;
+}
+
+@keyframes ny-snow {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -20px, 0);
+  }
+  6%,
+  88% {
+    opacity: var(--snow-opacity);
+  }
+  50% {
+    transform: translate3d(var(--drift), 50vh, 0) rotate(180deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 102vh, 0) rotate(360deg);
+  }
+}
+
+@keyframes ny-star {
+  from {
+    opacity: 0.1;
+  }
+  to {
+    opacity: 0.95;
+  }
+}
+
+@keyframes ny-firework {
+  0% {
+    opacity: 0;
+    scale: 0.05;
+  }
+  8% {
+    opacity: 1;
+  }
+  26% {
+    opacity: 0.95;
+    scale: 1;
+  }
+  44%,
+  100% {
+    opacity: 0;
+    scale: 1.12;
+  }
+}
+
+@keyframes ny-greeting {
+  to {
+    scale: 1.045;
+    filter: drop-shadow(0 0 16px rgb(255 160 60 / 0.75));
+  }
 }

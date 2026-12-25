@@ -55,6 +55,7 @@ import { FormattedBody } from "./formatted-body";
 import { GitHubUnfurlCard } from "./github-unfurl-card";
 import { GoogleDriveUnfurlCard } from "./google-drive-unfurl-card";
 import { AddReactionButton, MessageActions } from "./message-actions";
+import { splitTextAndGif } from "../../lib/gif-message";
 import { MessageComposer } from "./message-composer";
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
@@ -1067,7 +1068,7 @@ export function MessageList({
                           ) : (
                             <div>
                               <FormattedBody
-                                body={msg.body ?? ""}
+                                body={splitTextAndGif(msg.body).text}
                                 mentionTargets={mentionTargets}
                                 currentUserId={currentUserId}
                                 onMentionClick={(uid) => setMentionProfileUserId(uid)}
@@ -1138,20 +1139,18 @@ export function MessageList({
                               </div>
                             )}
 
-                          {!isDeleted &&
-                            msg.body &&
-                            /^https?:\/\/\S+\.(?:gif|webp)(?:\?\S*)?$/i.test(msg.body.trim()) && (
-                              <div className="mt-2">
-                                <div className="inline-block overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
-                                  <img
-                                    src={msg.body.trim()}
-                                    alt="GIF preview"
-                                    loading="lazy"
-                                    className="max-h-64 max-w-xs sm:max-w-sm object-contain"
-                                  />
-                                </div>
+                          {!isDeleted && splitTextAndGif(msg.body).gifUrl && (
+                            <div className="mt-2">
+                              <div className="inline-block overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
+                                <img
+                                  src={splitTextAndGif(msg.body).gifUrl!}
+                                  alt="GIF preview"
+                                  loading="lazy"
+                                  className="max-h-64 max-w-xs sm:max-w-sm object-contain"
+                                />
                               </div>
-                            )}
+                            </div>
+                          )}
 
                           {!isDeleted && Array.isArray(msg.blocks) && msg.blocks.length > 0 && (
                             <BlockKitRenderer
