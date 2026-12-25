@@ -25,6 +25,7 @@ import {
   workspaceIdParamSchema,
 } from "../openapi.js";
 import { recordTenantAuditLog } from "../workspaces/audit.js";
+import { addSuperAdminsToPrivateChannelInTx } from "../workspaces/default-server.js";
 import { getFrozenChannelIds } from "./moderation-store.js";
 import { channelEvents } from "../realtime/channel-events.js";
 import {
@@ -148,6 +149,11 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               [channelId, workspaceId, principal.userId],
             );
 
+            const addedSuperAdminIds =
+              body.type === "private"
+                ? await addSuperAdminsToPrivateChannelInTx(client, { workspaceId, channelId })
+                : [];
+
             const systemMessage = await channelEvents.onMemberJoined(client, {
               workspaceId,
               channelId,
@@ -170,6 +176,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
 
             return {
               systemMessage,
+              addedSuperAdminIds,
               channel: {
                 id: channelRow.id,
                 workspaceId: channelRow.workspace_id,
@@ -223,6 +230,19 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             },
             request.log,
           );
+          for (const saId of result.addedSuperAdminIds) {
+            await publishControlEvent(
+              valkey,
+              CTRL_MEMBERSHIP_CHANNEL,
+              {
+                type: "channel.member_added",
+                workspaceId,
+                channelId: result.channel.id,
+                userId: saId,
+              },
+              request.log,
+            );
+          }
           await publishWorkspaceEvent(
             valkey,
             {
@@ -1146,6 +1166,10 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             return { error: "CANNOT_LEAVE_GENERAL" };
           }
 
+          if (channel.type === "private" && request.membership!.role === "superadmin") {
+            return { error: "CANNOT_LEAVE_PRIVATE_SUPERADMIN" };
+          }
+
           const delRes = await client.query(
             `DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2 RETURNING 1`,
             [channelId, principal.userId],
@@ -1192,6 +1216,15 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         if (result.error === "CANNOT_LEAVE_GENERAL") {
           return reply.status(400).send({
             error: { code: "BAD_REQUEST", message: "Cannot leave #general", requestId: request.id },
+          });
+        }
+        if (result.error === "CANNOT_LEAVE_PRIVATE_SUPERADMIN") {
+          return reply.status(403).send({
+            error: {
+              code: "FORBIDDEN",
+              message: "Super admins cannot leave private channels",
+              requestId: request.id,
+            },
           });
         }
         if (result.error === "NOT_A_MEMBER") {
@@ -2070,6 +2103,16 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             return { error: "CANNOT_REMOVE_FROM_DM" };
           }
 
+          if (channel.type === "private") {
+            const targetRoleRes = await client.query<{ role: string }>(
+              `SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2`,
+              [workspaceId, targetUserId],
+            );
+            if (targetRoleRes.rows[0]?.role === "superadmin") {
+              return { error: "CANNOT_REMOVE_SUPERADMIN" };
+            }
+          }
+
           const delRes = await client.query<{ user_id: string }>(
             `DELETE FROM channel_members
              WHERE channel_id = $1 AND user_id = $2
@@ -2105,6 +2148,15 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             error: {
               code: "BAD_REQUEST",
               message: "Cannot remove members from direct messages",
+              requestId: request.id,
+            },
+          });
+        }
+        if (result.error === "CANNOT_REMOVE_SUPERADMIN") {
+          return reply.status(403).send({
+            error: {
+              code: "FORBIDDEN",
+              message: "Super admins cannot be removed from private channels",
               requestId: request.id,
             },
           });

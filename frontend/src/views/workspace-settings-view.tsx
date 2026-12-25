@@ -949,7 +949,9 @@ export function WorkspaceSettingsView() {
                                 <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                                   <PresenceDot online={isOnline} />
                                   <span>
-                                    {member.customStatusText
+                                    {member.customStatusText &&
+                                    (!member.customStatusExpiresAt ||
+                                      new Date(member.customStatusExpiresAt).getTime() > nowMs)
                                       ? `${member.customStatusEmoji ?? ""} ${member.customStatusText}`.trim()
                                       : isOnline
                                         ? "online"

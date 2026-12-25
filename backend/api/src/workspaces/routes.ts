@@ -20,7 +20,6 @@ import type { Redis } from "ioredis";
 import { getWorkspaceOnlineUsers } from "../realtime/presence.js";
 import type { AppDependencies } from "../app.js";
 import { createRequireAuth } from "../auth/middleware.js";
-import { createBlockLoginDemoUserPreHandler, isEmailInviteRequest } from "../login-demo/guard.js"; // LOGIN-DEMO (removable)
 import { createRateLimiter, type ValkeyRateLimitClient } from "../auth/rate-limiter.js";
 import {
   createRequireWorkspaceMember,
@@ -60,8 +59,6 @@ export const workspaceRoutes: FastifyPluginAsync<{
   const pool = db as unknown as Pool;
 
   const requireAuth = createRequireAuth(db, config.JWT_ACCESS_SECRET);
-  const blockLoginDemoUser = createBlockLoginDemoUserPreHandler(db); // LOGIN-DEMO (removable)
-  const blockLoginDemoEmailInvite = createBlockLoginDemoUserPreHandler(db, isEmailInviteRequest); // LOGIN-DEMO (removable)
   const requireWorkspaceMember = createRequireWorkspaceMember(pool);
 
   // Rate limiter for invite redemption: 20/hour per user and per IP (fail closed)
@@ -89,7 +86,7 @@ export const workspaceRoutes: FastifyPluginAsync<{
         body: createWorkspaceSchema,
         response: { 201: z.object({ workspace: workspaceDtoSchema }) },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const principal = request.principal!;
@@ -474,25 +471,31 @@ export const workspaceRoutes: FastifyPluginAsync<{
             custom_status_emoji: string | null;
             custom_status_expires_at: Date | null;
             custom_roles?: Array<{ id: string; name: string; color: string }>;
-          }) => ({
-            id: r.user_id,
-            displayName: r.display_name,
-            avatarUrl: r.avatar_url,
-            role: r.role,
-            team: r.team ?? null,
-            isGuest: r.is_guest,
-            guestExpiresAt: r.guest_expires_at,
-            timeoutUntil: r.timeout_until,
-            timeoutReason: r.timeout_reason,
-            joinedAt: r.joined_at,
-            customRoles: Array.isArray(r.custom_roles) ? r.custom_roles : [],
-            customStatusText: r.custom_status_text,
-            customStatusEmoji: r.custom_status_emoji,
-            customStatusExpiresAt: r.custom_status_expires_at
-              ? r.custom_status_expires_at.toISOString()
-              : null,
-            ...(canSeeEmail ? { email: r.email } : {}),
-          }),
+          }) => {
+            const nowMs = now ? now() : Date.now();
+            const isExpired =
+              r.custom_status_expires_at !== null && r.custom_status_expires_at.getTime() <= nowMs;
+            return {
+              id: r.user_id,
+              displayName: r.display_name,
+              avatarUrl: r.avatar_url,
+              role: r.role,
+              team: r.team ?? null,
+              isGuest: r.is_guest,
+              guestExpiresAt: r.guest_expires_at,
+              timeoutUntil: r.timeout_until,
+              timeoutReason: r.timeout_reason,
+              joinedAt: r.joined_at,
+              customRoles: Array.isArray(r.custom_roles) ? r.custom_roles : [],
+              customStatusText: isExpired ? null : r.custom_status_text,
+              customStatusEmoji: isExpired ? null : r.custom_status_emoji,
+              customStatusExpiresAt:
+                isExpired || !r.custom_status_expires_at
+                  ? null
+                  : r.custom_status_expires_at.toISOString(),
+              ...(canSeeEmail ? { email: r.email } : {}),
+            };
+          },
         ),
       });
     },
@@ -551,13 +554,17 @@ export const workspaceRoutes: FastifyPluginAsync<{
         });
       }
 
+      const nowMs = now ? now() : Date.now();
+      const isExpired =
+        row.custom_status_expires_at !== null && row.custom_status_expires_at.getTime() <= nowMs;
       const payload = {
         userId: principal.userId,
-        customStatusText: row.custom_status_text,
-        customStatusEmoji: row.custom_status_emoji,
-        customStatusExpiresAt: row.custom_status_expires_at
-          ? row.custom_status_expires_at.toISOString()
-          : null,
+        customStatusText: isExpired ? null : row.custom_status_text,
+        customStatusEmoji: isExpired ? null : row.custom_status_emoji,
+        customStatusExpiresAt:
+          isExpired || !row.custom_status_expires_at
+            ? null
+            : row.custom_status_expires_at.toISOString(),
       };
 
       await publishWorkspaceEvent(
@@ -587,12 +594,7 @@ export const workspaceRoutes: FastifyPluginAsync<{
         body: z.union([createWorkspaceInviteSchema, createInviteSchema]),
         response: { 201: genericOkSchema },
       }),
-      preHandler: [
-        requireAuth,
-        blockLoginDemoEmailInvite,
-        requireWorkspaceMember,
-        requireRole("admin"),
-      ], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth, requireWorkspaceMember, requireRole("admin")],
     },
     async (request, reply) => {
       const { workspaceId, role: callerRole } = request.membership!;
@@ -2217,7 +2219,7 @@ export const workspaceRoutes: FastifyPluginAsync<{
         params: workspaceIdParamSchema,
         response: { 200: genericOkSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser, requireWorkspaceMember, requireRole("admin")],
+      preHandler: [requireAuth, requireWorkspaceMember, requireRole("admin")],
     },
     async (request, reply) => {
       const workspaceId = request.membership!.workspaceId;

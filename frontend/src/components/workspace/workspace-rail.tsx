@@ -86,7 +86,7 @@ export function WorkspaceRail({ workspaces, activeWorkspaceId }: WorkspaceRailPr
     try {
       const ws = await createWorkspace(parsed.data.name);
       clearWorkspaceCache(activeWorkspaceId);
-      await queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
+      await queryClient.invalidateQueries({ queryKey: workspaceKeys.all, refetchType: "all" });
       setLastWorkspaceId(ws.id);
       setWsName("");
       setCreateOpen(false);

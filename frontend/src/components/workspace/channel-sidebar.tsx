@@ -174,6 +174,7 @@ export function ChannelSidebar({
   // New DM state
   const [creatingDmUserId, setCreatingDmUserId] = useState<string | null>(null);
   const [groupDmOpen, setGroupDmOpen] = useState(false);
+  const [statusNowMs, setStatusNowMs] = useState(() => Date.now());
   const mutedChannelIds = useUiStore((s) => s.mutedChannelIds);
 
   const membersQuery = useQuery({
@@ -186,6 +187,16 @@ export function ChannelSidebar({
   const selfMember = currentUser?.id
     ? (membersQuery.data ?? []).find((m) => m.id === currentUser.id)
     : undefined;
+
+  const selfMemberExpiresAt = selfMember?.customStatusExpiresAt;
+  useEffect(() => {
+    if (!selfMemberExpiresAt) return;
+    const expMs = new Date(selfMemberExpiresAt).getTime();
+    if (Number.isNaN(expMs)) return;
+    const delayMs = Math.max(0, Math.min(2_147_483_647, expMs - statusNowMs));
+    const timer = setTimeout(() => setStatusNowMs(Date.now()), delayMs);
+    return () => clearTimeout(timer);
+  }, [selfMemberExpiresAt, statusNowMs]);
 
   const membersList = membersQuery.data;
   const memberById = useMemo(() => {
@@ -1043,14 +1054,19 @@ export function ChannelSidebar({
                 </label>
               </div>
               {chanType === "private" && (
-                <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer pt-1">
-                  <input
-                    type="checkbox"
-                    checked={chanIsListed}
-                    onChange={(e) => setChanIsListed(e.target.checked)}
-                  />
-                  <span>Locked (visible in sidebar, invite only)</span>
-                </label>
+                <div className="space-y-1.5 pt-1">
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Super admins can see private channels.
+                  </p>
+                  <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={chanIsListed}
+                      onChange={(e) => setChanIsListed(e.target.checked)}
+                    />
+                    <span>Locked (visible in sidebar, invite only)</span>
+                  </label>
+                </div>
               )}
             </fieldset>
 
@@ -1219,20 +1235,31 @@ export function ChannelSidebar({
                 />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-semibold text-text leading-tight truncate flex items-center gap-1">
-                  <span className="truncate">{currentUser.displayName}</span>
-                  {selfMember?.customStatusEmoji && (
-                    <span
-                      title={selfMember.customStatusText ?? undefined}
-                      aria-label={selfMember.customStatusText ?? "Custom status"}
-                    >
-                      {selfMember.customStatusEmoji}
-                    </span>
-                  )}
-                </div>
-                <div className="text-[11.5px] text-muted leading-tight truncate">
-                  {selfMember?.customStatusText ? selfMember.customStatusText : "Set a status"}
-                </div>
+                {(() => {
+                  const statusExpired =
+                    Boolean(selfMember?.customStatusExpiresAt) &&
+                    new Date(selfMember!.customStatusExpiresAt!).getTime() <= statusNowMs;
+                  const activeEmoji = statusExpired ? null : selfMember?.customStatusEmoji;
+                  const activeText = statusExpired ? null : selfMember?.customStatusText;
+                  return (
+                    <>
+                      <div className="text-[13px] font-semibold text-text leading-tight truncate flex items-center gap-1">
+                        <span className="truncate">{currentUser.displayName}</span>
+                        {activeEmoji && (
+                          <span
+                            title={activeText ?? undefined}
+                            aria-label={activeText ?? "Custom status"}
+                          >
+                            {activeEmoji}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11.5px] text-muted leading-tight truncate">
+                        {activeText ? activeText : "Set a status"}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             </button>
 

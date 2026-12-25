@@ -76,12 +76,6 @@ import { createRateLimiter, extractClientIp, type ValkeyRateLimitClient } from "
 import { recordAccountAuditLog } from "./audit.js";
 import { clearAuthSessionCookies, setAuthSessionCookies } from "./cookies.js";
 import { createRequireAuth } from "./middleware.js";
-import {
-  createBlockLoginDemoEmailBodyPreHandler,
-  createBlockLoginDemoUserPreHandler,
-  isLoginDemoUser,
-  sendLoginDemoBlocked,
-} from "../login-demo/guard.js"; // LOGIN-DEMO (removable)
 import { CTRL_SESSION_CHANNEL, publishControlEvent } from "../realtime/events.js";
 
 export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (fastify, opts) => {
@@ -89,8 +83,6 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
   const { db, valkey, config } = deps;
 
   const requireAuth = createRequireAuth(db, config.JWT_ACCESS_SECRET);
-  const blockLoginDemoUser = createBlockLoginDemoUserPreHandler(db); // LOGIN-DEMO (removable)
-  const blockLoginDemoEmailBody = createBlockLoginDemoEmailBodyPreHandler(); // LOGIN-DEMO (removable)
   const dummyVerify = deps.dummyVerifyPassword ?? dummyVerifyPassword;
 
   // Rate limiters
@@ -100,8 +92,8 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
 
   const signupRateLimiter = createRateLimiter(rateLimitClient, {
     prefix: "signup",
-    limit: 5,
-    windowSeconds: 60, // 5 per min per IP
+    limit: 20,
+    windowSeconds: 60, // 20 per min per IP
     keyExtractor: (req) => extractClientIp(req, trustProxy, originSecret),
   });
 
@@ -1179,7 +1171,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         body: forgotPasswordRequestSchema,
         response: { 200: okMessageResponseSchema },
       }),
-      preHandler: [forgotPasswordRateLimiter, blockLoginDemoEmailBody], // LOGIN-DEMO (removable)
+      preHandler: [forgotPasswordRateLimiter],
     },
     async (request, reply) => {
       const body = forgotPasswordRequestSchema.parse(request.body);
@@ -1266,12 +1258,6 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           },
         });
       }
-
-      if (await isLoginDemoUser(db, tokenRow.user_id)) {
-        // LOGIN-DEMO (removable)
-        await db.query("DELETE FROM password_reset_tokens WHERE id = $1", [tokenRow.id]); // LOGIN-DEMO (removable)
-        return sendLoginDemoBlocked(reply, request.id); // LOGIN-DEMO (removable)
-      } // LOGIN-DEMO (removable)
 
       const newPasswordHash = await hashPassword(body.newPassword);
 
@@ -1502,7 +1488,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         body: changePasswordSchema,
         response: { 200: okMessageResponseSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const principal = request.principal!;
@@ -1627,7 +1613,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         bearerAuth: true,
         response: { 202: dataExportStatusResponseSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser, exportDataRateLimiter], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth, exportDataRateLimiter],
     },
     async (request, reply) => {
       const principal = request.principal!;
@@ -1708,7 +1694,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         body: deleteAccountSchema,
         response: { 200: okMessageResponseSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const principal = request.principal!;
@@ -1973,7 +1959,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         bearerAuth: true,
         response: { 200: mfaTotpSetupResponseSchema, 403: apiErrorSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const principal = request.principal!;
@@ -2023,7 +2009,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         body: mfaTotpEnableSchema,
         response: { 200: mfaTotpEnableResponseSchema, 400: apiErrorSchema, 403: apiErrorSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const principal = request.principal!;
@@ -2112,7 +2098,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           403: apiErrorSchema,
         },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const principal = request.principal!;
@@ -2430,7 +2416,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         params: passkeyIdParamSchema,
         response: { 200: okMessageResponseSchema, 404: apiErrorSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const principal = request.principal!;
@@ -2472,7 +2458,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         bearerAuth: true,
         response: { 200: z.record(z.string(), z.unknown()), 403: apiErrorSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const principal = request.principal!;
@@ -2536,7 +2522,7 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           }),
         },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const principal = request.principal!;

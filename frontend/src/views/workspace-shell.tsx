@@ -258,6 +258,62 @@ export function WorkspaceShell() {
     }
   }, [workspaceId, presenceQuery.data]);
 
+  // Clear expired custom statuses immediately and schedule a timer for the next expiry
+  const membersList = membersQuery.data;
+  useEffect(() => {
+    const members = membersList;
+    if (!workspaceId || !members || members.length === 0) return;
+
+    const nowMs = Date.now();
+    let hasExpired = false;
+    let earliestFutureMs = Infinity;
+
+    for (const m of members) {
+      if (!m.customStatusExpiresAt) continue;
+      const expMs = new Date(m.customStatusExpiresAt).getTime();
+      if (Number.isNaN(expMs)) continue;
+      if (expMs <= nowMs) {
+        if (m.customStatusText || m.customStatusEmoji || m.customStatusExpiresAt) {
+          hasExpired = true;
+        }
+      } else if (expMs < earliestFutureMs) {
+        earliestFutureMs = expMs;
+      }
+    }
+
+    const clearExpired = () => {
+      const checkNow = Date.now();
+      queryClient.setQueryData(workspaceKeys.members(workspaceId), (prev: typeof membersList) => {
+        if (!Array.isArray(prev)) return prev;
+        let changed = false;
+        const next = prev.map((m) => {
+          if (!m.customStatusExpiresAt) return m;
+          const expMs = new Date(m.customStatusExpiresAt).getTime();
+          if (!Number.isNaN(expMs) && expMs <= checkNow) {
+            changed = true;
+            return {
+              ...m,
+              customStatusText: null,
+              customStatusEmoji: null,
+              customStatusExpiresAt: null,
+            };
+          }
+          return m;
+        });
+        return changed ? next : prev;
+      });
+    };
+
+    if (hasExpired) {
+      clearExpired();
+    }
+
+    if (!Number.isFinite(earliestFutureMs)) return;
+    const delayMs = Math.min(2_147_483_647, Math.max(0, earliestFutureMs - nowMs));
+    const timer = setTimeout(clearExpired, delayMs);
+    return () => clearTimeout(timer);
+  }, [workspaceId, membersList, queryClient]);
+
   const virtualMeetingChannel =
     isMeetingChannelRoute && activeWorkspace
       ? {

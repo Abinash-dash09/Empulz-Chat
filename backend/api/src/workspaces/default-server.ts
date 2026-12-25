@@ -305,6 +305,27 @@ export async function joinDefaultServerChannelsInTx(
   return joinedEvents;
 }
 
+export async function addSuperAdminsToPrivateChannelInTx(
+  client: PoolClient,
+  params: {
+    workspaceId: string;
+    channelId: string;
+  },
+): Promise<string[]> {
+  const { workspaceId, channelId } = params;
+  const res = await client.query<{ user_id: string }>(
+    `INSERT INTO channel_members (channel_id, workspace_id, user_id)
+     SELECT $1, $2, wm.user_id
+     FROM workspace_members wm
+     WHERE wm.workspace_id = $2
+       AND wm.role = 'superadmin'
+     ON CONFLICT (channel_id, user_id) DO NOTHING
+     RETURNING user_id`,
+    [channelId, workspaceId],
+  );
+  return res.rows.map((r) => r.user_id);
+}
+
 /**
  * Shared super admin promotion helper used by both `grant-superadmin.ts` and
  * `POST /team-codes/redeem` (superadmin code).
@@ -315,11 +336,16 @@ export async function promoteUserToSuperAdminInTx(
     userId: string;
     workspaceIds: string[];
   },
-): Promise<{ joinedDefaultServerEvents: JoinedChannelEvent[] }> {
+): Promise<{
+  joinedDefaultServerEvents: JoinedChannelEvent[];
+  promotedPrivateChannelEvents: Array<{ workspaceId: string; channelId: string }>;
+}> {
   const { userId, workspaceIds } = params;
   await client.query(`UPDATE users SET is_super_admin = true WHERE id = $1`, [userId]);
 
   let joinedDefaultServerEvents: JoinedChannelEvent[] = [];
+  const promotedPrivateChannelEvents: Array<{ workspaceId: string; channelId: string }> = [];
+
   for (const wsId of workspaceIds) {
     await client.query(`SELECT set_config('app.current_workspace_id', $1, true)`, [wsId]);
     await client.query(
@@ -337,7 +363,21 @@ export async function promoteUserToSuperAdminInTx(
         isSuperAdmin: true,
       });
     }
+    // Add to all existing private channels in this workspace (never type 'dm')
+    const privRes = await client.query<{ channel_id: string }>(
+      `INSERT INTO channel_members (channel_id, workspace_id, user_id)
+       SELECT c.id, $1, $2
+       FROM channels c
+       WHERE c.workspace_id = $1
+         AND c.type = 'private'
+       ON CONFLICT (channel_id, user_id) DO NOTHING
+       RETURNING channel_id`,
+      [wsId, userId],
+    );
+    for (const row of privRes.rows) {
+      promotedPrivateChannelEvents.push({ workspaceId: wsId, channelId: row.channel_id });
+    }
   }
 
-  return { joinedDefaultServerEvents };
+  return { joinedDefaultServerEvents, promotedPrivateChannelEvents };
 }

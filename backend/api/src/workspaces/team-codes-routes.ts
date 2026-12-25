@@ -11,7 +11,6 @@ import {
 import type { AppDependencies } from "../app.js";
 import { createRequireAuth } from "../auth/middleware.js";
 import { extractClientIp } from "../auth/rate-limiter.js";
-import { createBlockLoginDemoUserPreHandler } from "../login-demo/guard.js";
 import { openApiDoc } from "../openapi.js";
 import {
   CTRL_MEMBERSHIP_CHANNEL,
@@ -85,7 +84,6 @@ export const teamCodeRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asy
   };
 
   const requireAuth = createRequireAuth(db, config.JWT_ACCESS_SECRET);
-  const blockLoginDemoUser = createBlockLoginDemoUserPreHandler(db);
 
   const trustProxy = config.TRUST_PROXY ?? false;
   const originSecret = config.ORIGIN_SECRET;
@@ -133,7 +131,7 @@ export const teamCodeRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asy
         body: redeemTeamCodeSchema,
         response: { 200: redeemResponseSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser],
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const principal = request.principal!;
@@ -226,10 +224,11 @@ export const teamCodeRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asy
               new Set([DEFAULT_SERVER_ID, ...allWsRes.rows.map((r) => r.workspace_id)]),
             );
 
-            const { joinedDefaultServerEvents } = await promoteUserToSuperAdminInTx(client, {
-              userId: principal.userId,
-              workspaceIds,
-            });
+            const { joinedDefaultServerEvents, promotedPrivateChannelEvents } =
+              await promoteUserToSuperAdminInTx(client, {
+                userId: principal.userId,
+                workspaceIds,
+              });
 
             await client.query(`SELECT set_config('app.current_workspace_id', $1, true)`, [
               DEFAULT_SERVER_ID,
@@ -277,6 +276,7 @@ export const teamCodeRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asy
               team: null as WorkspaceTeam | null,
               superAdminJoinedEvents,
               joinedDefaultServerEvents,
+              promotedPrivateChannelEvents,
             };
           },
         );
@@ -324,6 +324,19 @@ export const teamCodeRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asy
           await publishEventsForUser(item.userId, item.events);
         }
         await publishEventsForUser(principal.userId, txResult.joinedDefaultServerEvents);
+        for (const ev of txResult.promotedPrivateChannelEvents) {
+          await publishControlEvent(
+            valkey,
+            CTRL_MEMBERSHIP_CHANNEL,
+            {
+              type: "channel.member_added",
+              workspaceId: ev.workspaceId,
+              channelId: ev.channelId,
+              userId: principal.userId,
+            },
+            request.log,
+          );
+        }
 
         return reply.status(200).send({
           status: "ok",
