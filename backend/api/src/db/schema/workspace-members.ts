@@ -3,7 +3,7 @@ import { workspaces } from "./workspaces.js";
 import { users } from "./users.js";
 
 // TEMPORARY: Demo Cut shortcut (replaced by real roles/permissions bitfield in Phase 2)
-export type WorkspaceRole = "owner" | "admin" | "member";
+export type WorkspaceRole = "superadmin" | "admin" | "member";
 
 export const workspaceMembers = pgTable(
   "workspace_members",
@@ -16,6 +16,7 @@ export const workspaceMembers = pgTable(
       .notNull(),
     // TEMPORARY: Demo Cut role column (replaced by roles + member_roles in Phase 2)
     role: text("role").default("member").notNull(),
+    team: text("team"),
     isGuest: boolean("is_guest").default(false).notNull(),
     guestExpiresAt: timestamp("guest_expires_at", { withTimezone: true, mode: "date" }),
     statusText: text("status_text"),

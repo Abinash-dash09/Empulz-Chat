@@ -8,7 +8,6 @@ import { cancelAccountDeletion } from "../lib/auth-api";
 import { formatAuthErrorMessage, type FormattedAuthError } from "../lib/error-formatter";
 import { sanitizeNext } from "../components/route-guards";
 import { AuthAlertBanner } from "../components/auth/auth-shell";
-import { LoginDemoPanel } from "../login-demo/LoginDemoPanel";
 import {
   AuthPageLayout,
   AuthSwitch,
@@ -355,10 +354,6 @@ export function LoginView() {
             <img src={ASSETS.iconPasskey} alt="" className="w-[calc(22.967*var(--d))]" />
             Sign in with Passkey
           </button>
-          {/* LOGIN-DEMO (removable): renders only when the API enables it */}
-          <div className="auth-scaled empty:hidden">
-            <LoginDemoPanel />
-          </div>
         </form>
       )}
 

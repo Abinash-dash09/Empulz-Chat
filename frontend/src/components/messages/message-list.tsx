@@ -11,6 +11,7 @@ import {
   FileArchive,
   FileText,
   Forward,
+  Info,
   Loader2,
   Lock,
   Mail,
@@ -30,6 +31,7 @@ import { HEALTH_BASE_URL } from "../../lib/env";
 import { PollCard } from "./poll-card";
 import { BlockKitRenderer } from "./blocks/block-kit-renderer";
 import { ForwardMessageModal } from "./forward-message-modal";
+import { MessageReceiptsModal } from "./message-receipts-modal";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import {
   messageKeys,
@@ -320,6 +322,8 @@ export function MessageList({
   const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({});
   const [revealingSecretIds, setRevealingSecretIds] = useState<Record<string, boolean>>({});
   const [forwardTargetMsg, setForwardTargetMsg] = useState<CachedMessage | null>(null);
+  const [receiptTargetMsg, setReceiptTargetMsg] = useState<CachedMessage | null>(null);
+  const [touchToolbarMsgId, setTouchToolbarMsgId] = useState<string | null>(null);
 
   const handleRevealSecret = async (messageId: string) => {
     if (!workspaceId || revealingSecretIds[messageId]) return;
@@ -752,6 +756,20 @@ export function MessageList({
                   ) : (
                     <div
                       data-message-id={msg.id}
+                      onClick={(e) => {
+                        if (
+                          typeof window === "undefined" ||
+                          typeof window.matchMedia !== "function" ||
+                          !window.matchMedia("(hover: none)").matches
+                        ) {
+                          return;
+                        }
+                        const target = e.target as HTMLElement | null;
+                        if (target?.closest("a, button, input, textarea, video, audio, img")) {
+                          return;
+                        }
+                        setTouchToolbarMsgId((cur) => (cur === msg.id ? null : msg.id));
+                      }}
                       className={`group relative rounded-xl px-2.5 transition-colors ${
                         grouped ? "py-1" : "py-2 mt-1.5"
                       } ${
@@ -762,7 +780,13 @@ export function MessageList({
                     >
                       {/* Floating Hover Action Toolbar */}
                       {showHoverToolbar && (
-                        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-events-none group-hover:pointer-events-auto focus-within:pointer-events-auto absolute -top-3 right-2 sm:right-3 max-w-[calc(100%-1rem)] overflow-x-auto bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-md rounded-lg flex items-center p-0.5 gap-0.5 z-10 transition-opacity">
+                        <div
+                          className={`${
+                            touchToolbarMsgId === msg.id
+                              ? "opacity-100 pointer-events-auto"
+                              : "opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-events-none group-hover:pointer-events-auto focus-within:pointer-events-auto"
+                          } absolute -top-3 right-2 sm:right-3 max-w-[calc(100%-1rem)] overflow-x-auto bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-md rounded-lg flex items-center p-0.5 gap-0.5 z-10 transition-opacity`}
+                        >
                           {canReact && (
                             <>
                               {QUICK_REACTION_EMOJIS.map((emoji) => {
@@ -880,6 +904,22 @@ export function MessageList({
                               <Forward className="h-3.5 w-3.5" />
                             </button>
                           )}
+                          {workspaceId &&
+                            !msg.parentId &&
+                            !msg.deletedAt &&
+                            !msg.isOneTimeView &&
+                            !msg.ephemeralExpiresAt &&
+                            !msg.optimisticStatus && (
+                              <button
+                                type="button"
+                                onClick={() => setReceiptTargetMsg(msg)}
+                                aria-label="Message info"
+                                title="Info"
+                                className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                              >
+                                <Info className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           {onScheduleReminder && (
                             <div className="relative">
                               <button
@@ -1886,6 +1926,17 @@ export function MessageList({
           }}
           workspaceId={workspaceId}
           message={forwardTargetMsg}
+        />
+      )}
+      {workspaceId && receiptTargetMsg && (
+        <MessageReceiptsModal
+          open
+          onOpenChange={(open) => {
+            if (!open) setReceiptTargetMsg(null);
+          }}
+          workspaceId={workspaceId}
+          channelId={receiptTargetMsg.channelId}
+          messageId={receiptTargetMsg.id}
         />
       )}
     </div>

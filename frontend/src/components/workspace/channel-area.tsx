@@ -230,7 +230,7 @@ export function ChannelArea({
   const scheduledMessages = scheduledMessagesQuery.data ?? [];
 
   const savedMessagesQuery = useQuery({
-    queryKey: workspaceKeys.savedMessages(workspaceId),
+    queryKey: [...workspaceKeys.savedMessages(workspaceId), "ids"],
     queryFn: async () => {
       try {
         return await listSavedMessages(workspaceId, null, 50);
