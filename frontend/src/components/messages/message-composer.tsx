@@ -4,6 +4,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import Mention from "@tiptap/extension-mention";
+import { liftListItem, splitListItem } from "@tiptap/pm/schema-list";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { AnimatePresence, motion } from "motion/react";
@@ -642,7 +643,7 @@ export function MessageComposer({
         },
       }),
       Placeholder.configure({
-        placeholder: placeholder ?? `Message #${channelName}`,
+        placeholder: placeholder ?? "Write a message...",
       }),
       Mention.configure({
         HTMLAttributes: {
@@ -813,6 +814,20 @@ export function MessageComposer({
           }
           (view.dom as HTMLElement).blur();
           return true;
+        }
+
+        // Inside a list, a new line is a new bullet or number. On an empty one it ends the list.
+        if (event.key === "Enter" && event.shiftKey) {
+          const listItem = view.state.schema.nodes.listItem;
+          if (
+            listItem &&
+            view.state.selection.$from.parent.type.name !== "codeBlock" &&
+            (splitListItem(listItem)(view.state, view.dispatch) ||
+              liftListItem(listItem)(view.state, view.dispatch))
+          ) {
+            event.preventDefault();
+            return true;
+          }
         }
 
         if (event.key === "Enter" && !event.shiftKey) {
@@ -1846,7 +1861,7 @@ export function MessageComposer({
               handleFilesSelected(files);
             }
           }}
-          className={`relative glass-card @container rounded-[20px] shadow-[var(--shadow-md)] transition px-3.5 py-2.5 ${
+          className={`relative glass-card chat-composer @container rounded-[20px] shadow-[var(--shadow-md)] transition px-3.5 py-2.5 ${
             isDragOver
               ? "border-primary ring-2 ring-focus-ring/25"
               : "focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-focus-ring/15"
@@ -2486,6 +2501,7 @@ export function MessageComposer({
               <button
                 type="button"
                 aria-label="Insert emoji"
+                data-emoji-toggle
                 aria-expanded={emojiPickerOpen}
                 title="Stickers and emoji"
                 onClick={() => {

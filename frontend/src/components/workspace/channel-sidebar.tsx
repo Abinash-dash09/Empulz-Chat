@@ -14,6 +14,7 @@ import {
   MessageSquarePlus,
   Plus,
   Search,
+  Settings,
   Shield,
   ShieldPlus,
   SidebarOpen,
@@ -163,7 +164,6 @@ export function ChannelSidebar({
   // Create channel form state
   const [chanName, setChanName] = useState("");
   const [chanType, setChanType] = useState<"public" | "private">("public");
-  const [chanIsListed, setChanIsListed] = useState(false);
   const [chanTopic, setChanTopic] = useState("");
   const [chanError, setChanError] = useState<string | null>(null);
   const [isCreatingChannel, setIsCreatingChannel] = useState(false);
@@ -174,7 +174,6 @@ export function ChannelSidebar({
   // New DM state
   const [creatingDmUserId, setCreatingDmUserId] = useState<string | null>(null);
   const [groupDmOpen, setGroupDmOpen] = useState(false);
-  const [statusNowMs, setStatusNowMs] = useState(() => Date.now());
   const mutedChannelIds = useUiStore((s) => s.mutedChannelIds);
 
   const membersQuery = useQuery({
@@ -187,16 +186,6 @@ export function ChannelSidebar({
   const selfMember = currentUser?.id
     ? (membersQuery.data ?? []).find((m) => m.id === currentUser.id)
     : undefined;
-
-  const selfMemberExpiresAt = selfMember?.customStatusExpiresAt;
-  useEffect(() => {
-    if (!selfMemberExpiresAt) return;
-    const expMs = new Date(selfMemberExpiresAt).getTime();
-    if (Number.isNaN(expMs)) return;
-    const delayMs = Math.max(0, Math.min(2_147_483_647, expMs - statusNowMs));
-    const timer = setTimeout(() => setStatusNowMs(Date.now()), delayMs);
-    return () => clearTimeout(timer);
-  }, [selfMemberExpiresAt, statusNowMs]);
 
   const membersList = membersQuery.data;
   const memberById = useMemo(() => {
@@ -211,11 +200,6 @@ export function ChannelSidebar({
   const joinedChannels = channels.filter(
     (c): c is PublicOrPrivateChannelDto =>
       (c.type === "public" || c.type === "private") && c.isMember,
-  );
-  const sidebarChannels = channels.filter(
-    (c): c is PublicOrPrivateChannelDto =>
-      (c.type === "public" && c.isMember) ||
-      (c.type === "private" && (c.isMember || (Boolean(c.isListed) && !c.archivedAt))),
   );
   const unjoinedPublicChannels = channels.filter(
     (c): c is PublicOrPrivateChannelDto => c.type === "public" && !c.isMember && !c.archivedAt,
@@ -243,7 +227,6 @@ export function ChannelSidebar({
       name: chanName,
       type: chanType,
       topic: chanTopic.trim() === "" ? undefined : chanTopic.trim(),
-      ...(chanType === "private" && chanIsListed ? { isListed: true } : {}),
     });
     if (!parsed.success) {
       setChanError(parsed.error.issues[0]?.message ?? "Invalid channel details");
@@ -256,14 +239,12 @@ export function ChannelSidebar({
         name: parsed.data.name,
         type: parsed.data.type,
         topic: parsed.data.topic ?? null,
-        ...(parsed.data.isListed ? { isListed: true } : {}),
         ...(createCategoryId ? { categoryId: createCategoryId } : {}),
       });
       await queryClient.invalidateQueries({ queryKey: workspaceKeys.channels(workspace.id) });
       setChanName("");
       setChanTopic("");
       setChanType("public");
-      setChanIsListed(false);
       setCreateCategoryId(null);
       setCreateOpen(false);
       setMainNavFilter("channel");
@@ -385,20 +366,18 @@ export function ChannelSidebar({
           </div>
         </button>
 
-        {isWorkspaceAdmin && (
-          <button
-            type="button"
-            onClick={() => {
-              setCreateCategoryId(null);
-              setCreateOpen(true);
-            }}
-            aria-label="Create new channel"
-            title="Create new channel"
-            className="glass-chip h-8 px-3 rounded-full text-[12px] font-semibold flex items-center justify-center hover:text-primary transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-          >
-            New
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            setCreateCategoryId(null);
+            setCreateOpen(true);
+          }}
+          aria-label="Create new channel"
+          title="Create new channel"
+          className="glass-chip h-8 px-3 rounded-full text-[12px] font-semibold flex items-center justify-center hover:text-primary transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          New
+        </button>
 
         {onCloseMobile && (
           <button
@@ -441,21 +420,19 @@ export function ChannelSidebar({
               <Users className="h-3.5 w-3.5 text-forest shrink-0" />
               <span>Invite Members</span>
             </button>
-            {isWorkspaceAdmin && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setWorkspaceDropdownOpen(false);
-                  setCreateCategoryId(null);
-                  setCreateOpen(true);
-                }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text text-left cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5 text-primary shrink-0" />
-                <span>Create Channel</span>
-              </button>
-            )}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setWorkspaceDropdownOpen(false);
+                setCreateCategoryId(null);
+                setCreateOpen(true);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text text-left cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5 text-primary shrink-0" />
+              <span>Create Channel</span>
+            </button>
             <button
               type="button"
               role="menuitem"
@@ -610,25 +587,6 @@ export function ChannelSidebar({
           <>
             {(() => {
               const renderChannelItem = (ch: PublicOrPrivateChannelDto) => {
-                if (ch.type === "private" && !ch.isMember) {
-                  return (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      onClick={() => showToast("Ask an admin for access", "info")}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] border border-transparent text-[var(--text-muted)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <Lock
-                          className="h-3.5 w-3.5 shrink-0 opacity-75"
-                          aria-label="Locked channel"
-                        />
-                        <span className="truncate">{ch.name}</span>
-                      </span>
-                    </button>
-                  );
-                }
-
                 const isActive = mainNavFilter === "channel" && ch.id === activeChannelId;
                 const isUnread = ch.hasUnread === true;
                 const mentionCount = ch.mentionCount ?? 0;
@@ -716,7 +674,7 @@ export function ChannelSidebar({
               const uncategorizedChannels: PublicOrPrivateChannelDto[] = [];
               const categoryIds = new Set(categories.map((cat) => cat.id));
 
-              for (const ch of sidebarChannels) {
+              for (const ch of joinedChannels) {
                 if (ch.categoryId && categoryIds.has(ch.categoryId)) {
                   const arr = categorizedChannels.get(ch.categoryId) ?? [];
                   arr.push(ch);
@@ -812,20 +770,18 @@ export function ChannelSidebar({
                         )}
                         <span>Channels</span>
                       </button>
-                      {isWorkspaceAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCreateCategoryId(null);
-                            setCreateOpen(true);
-                          }}
-                          aria-label="Create channel"
-                          title="Create channel"
-                          className="p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-80 group-hover/channels:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreateCategoryId(null);
+                          setCreateOpen(true);
+                        }}
+                        aria-label="Create channel"
+                        title="Create channel"
+                        className="p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-80 group-hover/channels:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
                     </div>
 
                     {channelsExpanded && (
@@ -1035,10 +991,7 @@ export function ChannelSidebar({
                     name="channel-type"
                     value="public"
                     checked={chanType === "public"}
-                    onChange={() => {
-                      setChanType("public");
-                      setChanIsListed(false);
-                    }}
+                    onChange={() => setChanType("public")}
                   />
                   <span>Public (anyone in workspace)</span>
                 </label>
@@ -1053,21 +1006,6 @@ export function ChannelSidebar({
                   <span>Private (invite only)</span>
                 </label>
               </div>
-              {chanType === "private" && (
-                <div className="space-y-1.5 pt-1">
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    Super admins can see private channels.
-                  </p>
-                  <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={chanIsListed}
-                      onChange={(e) => setChanIsListed(e.target.checked)}
-                    />
-                    <span>Locked (visible in sidebar, invite only)</span>
-                  </label>
-                </div>
-              )}
             </fieldset>
 
             <div className="space-y-1.5">
@@ -1235,42 +1173,32 @@ export function ChannelSidebar({
                 />
               </div>
               <div className="min-w-0 flex-1">
-                {(() => {
-                  const statusExpired =
-                    Boolean(selfMember?.customStatusExpiresAt) &&
-                    new Date(selfMember!.customStatusExpiresAt!).getTime() <= statusNowMs;
-                  const activeEmoji = statusExpired ? null : selfMember?.customStatusEmoji;
-                  const activeText = statusExpired ? null : selfMember?.customStatusText;
-                  return (
-                    <>
-                      <div className="text-[13px] font-semibold text-text leading-tight truncate flex items-center gap-1">
-                        <span className="truncate">{currentUser.displayName}</span>
-                        {activeEmoji && (
-                          <span
-                            title={activeText ?? undefined}
-                            aria-label={activeText ?? "Custom status"}
-                          >
-                            {activeEmoji}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11.5px] text-muted leading-tight truncate">
-                        {activeText ? activeText : "Set a status"}
-                      </div>
-                    </>
-                  );
-                })()}
+                <div className="text-[13px] font-semibold text-text leading-tight truncate flex items-center gap-1">
+                  <span className="truncate">{currentUser.displayName}</span>
+                  {selfMember?.customStatusEmoji && (
+                    <span
+                      title={selfMember.customStatusText ?? undefined}
+                      aria-label={selfMember.customStatusText ?? "Custom status"}
+                    >
+                      {selfMember.customStatusEmoji}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11.5px] text-muted leading-tight truncate">
+                  {selfMember?.customStatusText ? selfMember.customStatusText : "Set a status"}
+                </div>
               </div>
             </button>
 
-            <div className="flex items-center gap-0.5 shrink-0">
+            {/* On phones the workspace rail, which has the settings button, is hidden */}
+            <div className="flex sm:hidden items-center shrink-0">
               <Link
                 to="/settings/profile"
                 aria-label="Profile and session settings"
-                title="Profile & Active Sessions"
-                className="h-7 px-1.5 rounded-md text-[11.5px] font-semibold text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                title="Settings"
+                className="h-9 w-9 rounded-full text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
               >
-                Settings
+                <Settings className="h-4 w-4" aria-hidden="true" />
               </Link>
             </div>
           </div>

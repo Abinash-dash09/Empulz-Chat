@@ -59,7 +59,7 @@ function makeJsonResponse(data: unknown, status = 200) {
 function renderChannelArea(
   channel: ChannelDto,
   userId = USER_ADMIN.id,
-  myRole: "superadmin" | "admin" | "member" = "admin",
+  myRole: "owner" | "admin" | "member" = "admin",
 ) {
   return render(
     <MemoryRouter>

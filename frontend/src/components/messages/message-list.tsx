@@ -1,28 +1,26 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { observeElementRect, useVirtualizer } from "@tanstack/react-virtual";
 import { hasRole, MAX_MESSAGE_BODY_LENGTH, type WorkspaceRole } from "@empulz/shared";
 import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
-  Bookmark,
-  Clock,
   Download,
   FileArchive,
   FileText,
-  Forward,
-  Info,
   Loader2,
   Lock,
-  Mail,
   MessageSquare,
-  Pencil,
   Pin,
-  PinOff,
   RefreshCw,
   RotateCcw,
-  SmilePlus,
-  Trash2,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -31,7 +29,6 @@ import { HEALTH_BASE_URL } from "../../lib/env";
 import { PollCard } from "./poll-card";
 import { BlockKitRenderer } from "./blocks/block-kit-renderer";
 import { ForwardMessageModal } from "./forward-message-modal";
-import { MessageReceiptsModal } from "./message-receipts-modal";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import {
   messageKeys,
@@ -53,14 +50,14 @@ import { useRealtimeStore } from "../../stores/realtime";
 import { useUiStore } from "../../stores/ui";
 import { PresenceDot } from "../workspace/presence-dot";
 import { RolePill } from "../workspace/role-pill";
-import { EmojiPicker } from "./emoji-picker";
 import { FormattedBody } from "./formatted-body";
 import { GitHubUnfurlCard } from "./github-unfurl-card";
 import { GoogleDriveUnfurlCard } from "./google-drive-unfurl-card";
+import { AddReactionButton, MessageActions } from "./message-actions";
 import { MessageComposer } from "./message-composer";
 
-export const QUICK_REACTION_EMOJIS = ["👍", "❤️", "🚀"] as const;
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
+const FOOTER_HEIGHT = 48;
 
 interface MessageListProps {
   workspaceId?: string;
@@ -75,6 +72,8 @@ interface MessageListProps {
   members: WorkspaceMemberDto[];
   initialLastReadId: string | null;
   hasInitialUnread: boolean;
+  /** Shown at the end of the conversation, after the newest message */
+  footer?: ReactNode;
   heldClientMsgIds?: Set<string>;
   onUndoSend?: (clientMsgId: string) => void;
   onPinnedChange?: (pinned: boolean) => void;
@@ -89,6 +88,9 @@ interface MessageListProps {
   onOpenThread?: (messageId: string) => void;
   onTogglePin?: (message: CachedMessage) => void;
   onMarkUnread?: (message: CachedMessage) => void;
+  /** "Delete from me": hides the message for this user only */
+  onHideMessage?: (message: CachedMessage) => void;
+  onReplyPrivately?: (message: CachedMessage) => Promise<void> | void;
   onStartDirectMessage?: (userId: string) => Promise<void> | void;
   savedMessageIds?: Set<string>;
   onToggleSave?: (message: CachedMessage, currentlySaved: boolean) => void;
@@ -206,6 +208,7 @@ export function MessageList({
   members,
   initialLastReadId,
   hasInitialUnread,
+  footer,
   heldClientMsgIds,
   onUndoSend,
   onPinnedChange,
@@ -220,12 +223,16 @@ export function MessageList({
   onOpenThread,
   onTogglePin,
   onMarkUnread,
+  onHideMessage,
+  onReplyPrivately,
   onStartDirectMessage,
   savedMessageIds,
   onToggleSave,
   onScheduleReminder,
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const lastScrollRef = useRef({ top: 0, height: 0 });
   const nearBottomRef = useRef(true);
   const prevTailIdRef = useRef<string | null>(null);
   const prependAnchorRef = useRef<{
@@ -243,10 +250,7 @@ export function MessageList({
 
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [reactionPickerMsgId, setReactionPickerMsgId] = useState<string | null>(null);
-  const [reminderTargetId, setReminderTargetId] = useState<string | null>(null);
-  const [customReminderAt, setCustomReminderAt] = useState("");
-  const [showCustomReminderInput, setShowCustomReminderInput] = useState(false);
+  const [tappedMsgId, setTappedMsgId] = useState<string | null>(null);
   const [lightboxAttachment, setLightboxAttachment] = useState<AttachmentDto | null>(null);
   const [lightboxZoom, setLightboxZoom] = useState(100);
   const [mentionProfileUserId, setMentionProfileUserId] = useState<string | null>(null);
@@ -322,8 +326,6 @@ export function MessageList({
   const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({});
   const [revealingSecretIds, setRevealingSecretIds] = useState<Record<string, boolean>>({});
   const [forwardTargetMsg, setForwardTargetMsg] = useState<CachedMessage | null>(null);
-  const [receiptTargetMsg, setReceiptTargetMsg] = useState<CachedMessage | null>(null);
-  const [touchToolbarMsgId, setTouchToolbarMsgId] = useState<string | null>(null);
 
   const handleRevealSecret = async (messageId: string) => {
     if (!workspaceId || revealingSecretIds[messageId]) return;
@@ -397,6 +399,7 @@ export function MessageList({
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 88,
     overscan: 8,
+    paddingEnd: footer ? FOOTER_HEIGHT : 0,
     initialRect: { width: 800, height: 600 },
     observeElementRect: (instance, cb) =>
       observeElementRect(instance, (rect) => {
@@ -437,6 +440,13 @@ export function MessageList({
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const isNear = distanceFromBottom <= 120;
     const wasNear = nearBottomRef.current;
+    const last = lastScrollRef.current;
+    lastScrollRef.current = { top: el.scrollTop, height: el.scrollHeight };
+    // Rows grew while measuring; the user did not scroll up, so stay at the newest message
+    if (!isNear && wasNear && el.scrollTop >= last.top && el.scrollHeight > last.height) {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
     nearBottomRef.current = isNear;
     onPinnedChange?.(isNear);
     if (isNear && showNewMessagesPill) {
@@ -528,6 +538,21 @@ export function MessageList({
     }
   }, [firstUnreadMessageId, messages, onPinnedChange, rowVirtualizer]);
 
+  // Stay at the bottom while rows, the footer or the area itself change size, unless the user is
+  // reading older messages
+  const hasRows = !isLoading && !isError && messages.length > 0;
+  useEffect(() => {
+    const el = scrollRef.current;
+    const content = contentRef.current;
+    if (!hasRows || !el || !content || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (nearBottomRef.current && !prependAnchorRef.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [hasRows]);
+
   const scrollToFirstUnread = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -562,6 +587,21 @@ export function MessageList({
       await onLoadOlder();
     } catch {
       prependAnchorRef.current = null;
+    }
+  };
+
+  const toggleReaction = (msg: CachedMessage, emoji: string) => {
+    const already = msg.reactions.find((r) => r.emoji === emoji);
+    onToggleReaction(msg.id, emoji, Boolean(already?.reactedByMe));
+  };
+
+  const copyMessage = async (msg: CachedMessage) => {
+    const { showToast } = useUiStore.getState();
+    try {
+      await navigator.clipboard.writeText(msg.body ?? "");
+      showToast("Message copied");
+    } catch {
+      showToast("Could not copy the message", "error");
     }
   };
 
@@ -647,11 +687,13 @@ export function MessageList({
         )}
 
         {messages.length === 0 ? (
-          <div className="h-full min-h-[160px] max-w-[760px] mx-auto flex items-center justify-center text-sm text-[var(--text-muted)]">
-            No messages yet. Start the conversation below.
+          <div className="h-full min-h-[160px] max-w-[760px] mx-auto flex flex-col gap-3 items-center justify-center text-sm text-[var(--text-muted)]">
+            <span>No messages yet. Start the conversation below.</span>
+            {footer}
           </div>
         ) : (
           <div
+            ref={contentRef}
             data-testid="virtualized-message-container"
             className="max-w-[760px] mx-auto"
             style={{
@@ -692,14 +734,8 @@ export function MessageList({
               const canReplyInThread =
                 Boolean(onOpenThread) && !isDeleted && !isOptimistic && !msg.parentId;
               const canMarkUnread = Boolean(onMarkUnread) && !isDeleted && !isOptimistic;
-              const showHoverToolbar =
-                !isEditing &&
-                (canReact ||
-                  canReplyInThread ||
-                  canPinOrUnpin ||
-                  canMarkUnread ||
-                  canEdit ||
-                  canDelete);
+              const isSaved = Boolean(savedMessageIds?.has(msg.id));
+              const showActions = !isEditing && !isOptimistic && !isDeleted;
 
               return (
                 <div
@@ -756,347 +792,55 @@ export function MessageList({
                   ) : (
                     <div
                       data-message-id={msg.id}
-                      onClick={(e) => {
-                        if (
-                          typeof window === "undefined" ||
-                          typeof window.matchMedia !== "function" ||
-                          !window.matchMedia("(hover: none)").matches
-                        ) {
-                          return;
-                        }
-                        const target = e.target as HTMLElement | null;
-                        if (target?.closest("a, button, input, textarea, video, audio, img")) {
-                          return;
-                        }
-                        setTouchToolbarMsgId((cur) => (cur === msg.id ? null : msg.id));
+                      onPointerUp={(event) => {
+                        if (event.pointerType === "touch") setTappedMsgId(msg.id);
                       }}
-                      className={`group relative rounded-xl px-2.5 transition-colors ${
-                        grouped ? "py-1" : "py-2 mt-1.5"
+                      className={`glass-card group relative max-w-[560px] rounded-2xl px-3 transition-colors hover:border-primary/40 ${
+                        grouped ? "py-1.5" : "py-2 mt-1.5"
                       } ${
-                        isHighlighted
-                          ? "flash-jump-highlight ring-1 ring-primary/50"
-                          : "hover:bg-[var(--bg-hover)]"
+                        isHighlighted ? "flash-jump-highlight ring-1 ring-primary/50" : ""
                       } ${isPending ? "opacity-60" : ""}`}
                     >
-                      {/* Floating Hover Action Toolbar */}
-                      {showHoverToolbar && (
-                        <div
-                          className={`${
-                            touchToolbarMsgId === msg.id
-                              ? "opacity-100 pointer-events-auto"
-                              : "opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-events-none group-hover:pointer-events-auto focus-within:pointer-events-auto"
-                          } absolute -top-3 right-2 sm:right-3 max-w-[calc(100%-1rem)] overflow-x-auto bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-md rounded-lg flex items-center p-0.5 gap-0.5 z-10 transition-opacity`}
-                        >
-                          {canReact && (
-                            <>
-                              {QUICK_REACTION_EMOJIS.map((emoji) => {
-                                const already = msg.reactions.find((r) => r.emoji === emoji);
-                                return (
-                                  <button
-                                    key={emoji}
-                                    type="button"
-                                    onClick={() =>
-                                      onToggleReaction(msg.id, emoji, Boolean(already?.reactedByMe))
-                                    }
-                                    aria-label={`React with ${emoji}`}
-                                    title={`React with ${emoji}`}
-                                    className="w-6 h-6 rounded hover:bg-[var(--bg-hover)] flex items-center justify-center text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                                  >
-                                    {emoji}
-                                  </button>
-                                );
-                              })}
-                              <button
-                                type="button"
-                                aria-label="Add reaction"
-                                title="Add reaction"
-                                onClick={() =>
-                                  setReactionPickerMsgId((cur) => (cur === msg.id ? null : msg.id))
-                                }
-                                className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                              >
-                                <SmilePlus className="h-3.5 w-3.5" />
-                              </button>
-                              {(canReplyInThread || canPinOrUnpin || canEdit || canDelete) && (
-                                <div className="w-px h-4 bg-[var(--border-hairline)] mx-0.5" />
-                              )}
-                            </>
-                          )}
-
-                          {canReplyInThread && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenThread!(msg.id)}
-                              aria-label="Reply in thread"
-                              title="Reply in thread"
-                              className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                            >
-                              <MessageSquare className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                          {canPinOrUnpin && (
-                            <button
-                              type="button"
-                              onClick={() => onTogglePin!(msg)}
-                              aria-label={isPinned ? "Unpin from channel" : "Pin to channel"}
-                              title={isPinned ? "Unpin from channel" : "Pin to channel"}
-                              className={`p-1 rounded hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                                isPinned
-                                  ? "text-warning"
-                                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                              }`}
-                            >
-                              {isPinned ? (
-                                <PinOff className="h-3.5 w-3.5" />
-                              ) : (
-                                <Pin className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                          )}
-                          {canMarkUnread && (
-                            <button
-                              type="button"
-                              onClick={() => onMarkUnread!(msg)}
-                              aria-label="Mark as unread"
-                              title="Mark as unread"
-                              className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                            >
-                              <Mail className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                          {onToggleSave && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onToggleSave(msg, Boolean(savedMessageIds?.has(msg.id)))
-                              }
-                              aria-label={
-                                savedMessageIds?.has(msg.id)
-                                  ? "Remove from saved items"
-                                  : "Save item"
-                              }
-                              title={
-                                savedMessageIds?.has(msg.id)
-                                  ? "Remove from saved items"
-                                  : "Save item"
-                              }
-                              className={`p-1 rounded hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                                savedMessageIds?.has(msg.id)
-                                  ? "text-primary"
-                                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                              }`}
-                            >
-                              <Bookmark
-                                className={`h-3.5 w-3.5 ${
-                                  savedMessageIds?.has(msg.id) ? "fill-current" : ""
-                                }`}
-                              />
-                            </button>
-                          )}
-                          {workspaceId && !msg.isOneTimeView && !msg.ephemeralExpiresAt && (
-                            <button
-                              type="button"
-                              onClick={() => setForwardTargetMsg(msg)}
-                              aria-label="Forward message"
-                              title="Forward message"
-                              className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                            >
-                              <Forward className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                          {workspaceId &&
-                            !msg.parentId &&
-                            !msg.deletedAt &&
-                            !msg.isOneTimeView &&
-                            !msg.ephemeralExpiresAt &&
-                            !msg.optimisticStatus && (
-                              <button
-                                type="button"
-                                onClick={() => setReceiptTargetMsg(msg)}
-                                aria-label="Message info"
-                                title="Info"
-                                className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                              >
-                                <Info className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          {onScheduleReminder && (
-                            <div className="relative">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setShowCustomReminderInput(false);
-                                  setReminderTargetId((prev) => (prev === msg.id ? null : msg.id));
-                                }}
-                                aria-label="Remind me"
-                                title="Remind me"
-                                className={`p-1 rounded hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                                  reminderTargetId === msg.id
-                                    ? "text-primary"
-                                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                                }`}
-                              >
-                                <Clock className="h-3.5 w-3.5" />
-                              </button>
-                              {reminderTargetId === msg.id && (
-                                <div
-                                  role="dialog"
-                                  aria-label="Schedule reminder"
-                                  className="absolute right-0 top-full mt-1 z-30 w-56 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5 shadow-xl text-xs"
-                                >
-                                  <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                                    Remind me
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onScheduleReminder(
-                                        msg,
-                                        { delaySeconds: 20 * 60 },
-                                        "20 minutes",
-                                      );
-                                      setReminderTargetId(null);
-                                    }}
-                                    className="w-full text-left px-2 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
-                                  >
-                                    In 20 minutes
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onScheduleReminder(msg, { delaySeconds: 60 * 60 }, "1 hour");
-                                      setReminderTargetId(null);
-                                    }}
-                                    className="w-full text-left px-2 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
-                                  >
-                                    In 1 hour
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onScheduleReminder(
-                                        msg,
-                                        { delaySeconds: 3 * 60 * 60 },
-                                        "3 hours",
-                                      );
-                                      setReminderTargetId(null);
-                                    }}
-                                    className="w-full text-left px-2 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
-                                  >
-                                    In 3 hours
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const tomorrow = new Date();
-                                      tomorrow.setDate(tomorrow.getDate() + 1);
-                                      tomorrow.setHours(9, 0, 0, 0);
-                                      onScheduleReminder(
-                                        msg,
-                                        { dueAt: tomorrow.toISOString() },
-                                        "Tomorrow at 9:00 AM",
-                                      );
-                                      setReminderTargetId(null);
-                                    }}
-                                    className="w-full text-left px-2 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
-                                  >
-                                    Tomorrow at 9:00 AM
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowCustomReminderInput((v) => !v)}
-                                    className="w-full text-left px-2 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
-                                  >
-                                    Custom...
-                                  </button>
-                                  {showCustomReminderInput && (
-                                    <div className="mt-1 border-t border-[var(--border-subtle)] pt-1.5 px-1 space-y-1.5">
-                                      <input
-                                        type="datetime-local"
-                                        value={customReminderAt}
-                                        onChange={(e) => setCustomReminderAt(e.target.value)}
-                                        className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
-                                      />
-                                      <div className="flex justify-end gap-1">
-                                        <Button
-                                          type="button"
-                                          size="sm"
-                                          variant="ghost"
-                                          onClick={() => setReminderTargetId(null)}
-                                          className="h-6 px-2 text-[11px]"
-                                        >
-                                          Cancel
-                                        </Button>
-                                        <Button
-                                          type="button"
-                                          size="sm"
-                                          disabled={!customReminderAt}
-                                          onClick={() => {
-                                            const parsed = new Date(customReminderAt);
-                                            if (Number.isNaN(parsed.getTime())) return;
-                                            onScheduleReminder(
-                                              msg,
-                                              { dueAt: parsed.toISOString() },
-                                              parsed.toLocaleString(),
-                                            );
-                                            setCustomReminderAt("");
-                                            setShowCustomReminderInput(false);
-                                            setReminderTargetId(null);
-                                          }}
-                                          className="h-6 px-2 text-[11px]"
-                                        >
-                                          Set
-                                        </Button>
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          {canEdit && (
-                            <button
-                              type="button"
-                              onClick={() => startEdit(msg)}
-                              aria-label="Edit message"
-                              title="Edit message"
-                              className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTargetId(msg.id)}
-                              aria-label="Delete message"
-                              title="Delete message"
-                              className="p-1 rounded text-[var(--text-secondary)] hover:text-danger hover:bg-[var(--status-danger-soft)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {reactionPickerMsgId === msg.id && canReact && (
-                        <div className="absolute right-3 top-6 z-30">
-                          <EmojiPicker
-                            align="right"
-                            onClose={() => setReactionPickerMsgId(null)}
-                            onSelect={(emoji) => {
-                              const already = msg.reactions.find((r) => r.emoji === emoji);
-                              setReactionPickerMsgId(null);
-                              onToggleReaction(msg.id, emoji, Boolean(already?.reactedByMe));
-                            }}
-                          />
-                        </div>
+                      {showActions && (
+                        <MessageActions
+                          isPinned={isPinned}
+                          isSaved={isSaved}
+                          isOwn={isOwn}
+                          floating={grouped}
+                          forceVisible={tappedMsgId === msg.id}
+                          onReact={canReact ? (emoji) => toggleReaction(msg, emoji) : undefined}
+                          onReply={canReplyInThread ? () => onOpenThread!(msg.id) : undefined}
+                          onEdit={canEdit ? () => startEdit(msg) : undefined}
+                          onDeleteForMe={onHideMessage ? () => onHideMessage(msg) : undefined}
+                          onDeleteForEveryone={
+                            canDelete ? () => setDeleteTargetId(msg.id) : undefined
+                          }
+                          onTogglePin={canPinOrUnpin ? () => onTogglePin!(msg) : undefined}
+                          onMarkUnread={canMarkUnread ? () => onMarkUnread!(msg) : undefined}
+                          onToggleSave={onToggleSave ? () => onToggleSave(msg, isSaved) : undefined}
+                          onForward={
+                            workspaceId && !msg.isOneTimeView && !msg.ephemeralExpiresAt
+                              ? () => setForwardTargetMsg(msg)
+                              : undefined
+                          }
+                          onRemind={
+                            onScheduleReminder
+                              ? (input, label) => onScheduleReminder(msg, input, label)
+                              : undefined
+                          }
+                          onCopy={
+                            msg.body && !msg.isOneTimeView ? () => void copyMessage(msg) : undefined
+                          }
+                          onReplyPrivately={
+                            onReplyPrivately ? () => void onReplyPrivately(msg) : undefined
+                          }
+                        />
                       )}
 
                       <div className="flex items-start gap-3">
                         {grouped ? (
                           <div className="w-9 shrink-0 pt-0.5 select-none flex justify-end">
-                            <span className="opacity-0 group-hover:opacity-100 text-[10.5px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+                            <span className="opacity-0 group-hover:opacity-100 text-[9px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
                               {formatMessageTime(msg.createdAt)}
                             </span>
                           </div>
@@ -1154,6 +898,10 @@ export function MessageList({
                                       {statusEmoji ?? "💬"}
                                     </span>
                                   )}
+                                  <span
+                                    aria-hidden="true"
+                                    className="h-3.5 w-px bg-[var(--border-subtle)]"
+                                  />
                                   <span className="text-[11.5px] text-[var(--text-muted)] tabular-nums">
                                     {formatMessageTime(msg.createdAt)}
                                   </span>
@@ -1599,19 +1347,7 @@ export function MessageList({
                                 </button>
                               ))}
                               {canReact && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setReactionPickerMsgId((cur) =>
-                                      cur === msg.id ? null : msg.id,
-                                    )
-                                  }
-                                  aria-label="Add reaction"
-                                  title="Add reaction"
-                                  className="w-7 h-7 rounded-full bg-surface hover:bg-subtle border border-[var(--border-hairline)] text-muted hover:text-text flex items-center justify-center text-[13px] cursor-pointer transition-colors"
-                                >
-                                  +
-                                </button>
+                                <AddReactionButton onPick={(emoji) => toggleReaction(msg, emoji)} />
                               )}
                             </div>
                           )}
@@ -1646,6 +1382,14 @@ export function MessageList({
                 </div>
               );
             })}
+            {footer && (
+              <div
+                className="absolute inset-x-0 bottom-0 flex items-center justify-center"
+                style={{ height: FOOTER_HEIGHT }}
+              >
+                {footer}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1926,17 +1670,6 @@ export function MessageList({
           }}
           workspaceId={workspaceId}
           message={forwardTargetMsg}
-        />
-      )}
-      {workspaceId && receiptTargetMsg && (
-        <MessageReceiptsModal
-          open
-          onOpenChange={(open) => {
-            if (!open) setReceiptTargetMsg(null);
-          }}
-          workspaceId={workspaceId}
-          channelId={receiptTargetMsg.channelId}
-          messageId={receiptTargetMsg.id}
         />
       )}
     </div>

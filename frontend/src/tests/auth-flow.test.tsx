@@ -6,6 +6,11 @@ import { LoginView } from "../views/login-view";
 import { SignupView } from "../views/signup-view";
 import { useAuthStore } from "../stores/auth";
 
+// LOGIN-DEMO (removable)
+vi.mock("../login-demo/LoginDemoPanel", () => ({
+  LoginDemoPanel: () => null,
+}));
+
 describe("Login and Signup Views", () => {
   beforeEach(() => {
     vi.restoreAllMocks();

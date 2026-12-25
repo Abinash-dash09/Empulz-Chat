@@ -8,7 +8,6 @@ export interface AuthUser {
   displayName: string;
   avatarUrl: string | null;
   emailVerified?: boolean;
-  isSuperAdmin?: boolean;
   createdAt?: string | Date;
 }
 

@@ -59,7 +59,7 @@ describe("PollCard", () => {
         poll={samplePoll}
         workspaceId={samplePoll.workspaceId}
         currentUserId={samplePoll.creatorId}
-        myRole="superadmin"
+        myRole="owner"
       />,
     );
 
