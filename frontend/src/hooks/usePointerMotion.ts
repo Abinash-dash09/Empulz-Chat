@@ -29,7 +29,8 @@ export function usePointerMotion(rootRef: RefObject<HTMLElement | null>, layoutK
     };
 
     const tick = (time: number) => {
-      const elapsed = Math.min(time - lastTime, 50);
+      // A frame can carry an earlier time than the mouse event that asked for it
+      const elapsed = Math.max(0, Math.min(time - lastTime, 50));
       lastTime = time;
       const step = 1 - Math.exp(-elapsed / SMOOTHING_MS);
       current.x += (target.x - current.x) * step;
