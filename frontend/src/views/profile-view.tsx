@@ -17,6 +17,7 @@ import { useThemeStore, type Theme } from "../stores/theme";
 import { SETTINGS_CARD_CLASS } from "../components/settings/settings-styles";
 import { apiClient } from "../lib/api-client";
 import { formatAuthErrorMessage, type FormattedAuthError } from "../lib/error-formatter";
+import { ResendVerificationButton } from "../components/auth/resend-verification-button";
 import { ActiveSessionsCard } from "../components/auth/active-sessions-card";
 import { AccountDataExportCard } from "../components/auth/account-data-export-card";
 import { AUTH_LABEL_CLASS, AuthAlertBanner, authInputClass } from "../components/auth/auth-shell";
@@ -146,6 +147,7 @@ export function ProfileView() {
                 Verified Email
               </span>
             )}
+            {user?.emailVerified === false && <ResendVerificationButton />}
           </div>
 
           <form onSubmit={handleSubmit} noValidate className="space-y-5">

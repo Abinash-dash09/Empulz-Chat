@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, Moon, Palette, Plus, Settings, Sun } from "lucide-react";
 import { createWorkspaceSchema } from "@empulz/shared";
+import { LightsSwitch } from "../newyear/lights-switch";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import {
@@ -152,6 +153,8 @@ export function WorkspaceRail({ workspaces, activeWorkspaceId }: WorkspaceRailPr
 
       {/* Bottom Controls: Settings, Theme Toggle & User Presence Avatar */}
       <div className="flex flex-col items-center gap-3 pt-3">
+        {/* First, so the buttons below stay in place when it comes and goes with dark mode */}
+        <LightsSwitch />
         <Link
           to="/settings/profile"
           aria-label="Profile and session settings"

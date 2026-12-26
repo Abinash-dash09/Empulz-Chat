@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "../components/ui/button";
-import { LightsSwitch } from "../components/newyear/lights-switch";
+import { WorkspaceSkeleton } from "../components/workspace/workspace-skeleton";
 import { WorkspaceRail } from "../components/workspace/workspace-rail";
 import { ChannelSidebar } from "../components/workspace/channel-sidebar";
 import { ChannelArea } from "../components/workspace/channel-area";
@@ -451,15 +451,7 @@ export function WorkspaceShell() {
   }
 
   if (workspacesQuery.isLoading || !activeWorkspace) {
-    return (
-      <div
-        role="status"
-        aria-label="Loading workspace"
-        className="flex-1 flex items-center justify-center p-6 text-sm text-muted"
-      >
-        Loading workspace...
-      </div>
-    );
+    return <WorkspaceSkeleton label="Loading workspace" />;
   }
 
   return (
@@ -493,8 +485,6 @@ export function WorkspaceShell() {
           </Button>
         </div>
       )}
-
-      <LightsSwitch />
 
       {/* Phone (<640px) Compact Workspace & Navigation Bar */}
       <div className="sm:hidden flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-rail)] text-[var(--text-primary)] shrink-0">
