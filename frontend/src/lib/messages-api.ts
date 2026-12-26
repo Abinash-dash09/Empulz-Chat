@@ -320,6 +320,24 @@ export async function getMessageReceipts(
   );
 }
 
+export interface MessageReactorDto {
+  emoji: string;
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export async function listMessageReactors(
+  workspaceId: string,
+  channelId: string,
+  messageId: string,
+): Promise<MessageReactorDto[]> {
+  const res = await apiClient<{ reactions: MessageReactorDto[] }>(
+    `/workspaces/${workspaceId}/channels/${channelId}/messages/${messageId}/reactions`,
+  );
+  return res.reactions;
+}
+
 export interface UnreadChannelItemDto {
   channelId: string;
   channelName: string | null;

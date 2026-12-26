@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { createChannelSchema, hasRole, type ChannelCategoryDto } from "@empulz/shared";
 import { useUpcomingMeeting } from "../../features/meetings/useUpcomingMeeting";
+import { LightsSwitch } from "../newyear/lights-switch";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import { ApiError } from "../../lib/api-client";
@@ -1265,7 +1266,8 @@ export function ChannelSidebar({
             </button>
 
             {/* On phones the workspace rail, which has the settings button, is hidden */}
-            <div className="flex sm:hidden items-center shrink-0">
+            <div className="flex sm:hidden items-center gap-1 shrink-0">
+              <LightsSwitch />
               <Link
                 to="/settings/profile"
                 aria-label="Profile and session settings"

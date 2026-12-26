@@ -54,6 +54,7 @@ import { RolePill } from "../workspace/role-pill";
 import { FormattedBody } from "./formatted-body";
 import { GitHubUnfurlCard } from "./github-unfurl-card";
 import { GoogleDriveUnfurlCard } from "./google-drive-unfurl-card";
+import { ReactorsPanel } from "./reactors-panel";
 import { AddReactionButton, MessageActions } from "./message-actions";
 import { splitTextAndGif } from "../../lib/gif-message";
 import { MessageComposer } from "./message-composer";
@@ -342,6 +343,10 @@ export function MessageList({
   const [revealingSecretIds, setRevealingSecretIds] = useState<Record<string, boolean>>({});
   const [forwardTargetMsg, setForwardTargetMsg] = useState<CachedMessage | null>(null);
   const [receiptTargetMsg, setReceiptTargetMsg] = useState<CachedMessage | null>(null);
+  const [reactorsOf, setReactorsOf] = useState<{
+    messageId: string;
+    emoji: string;
+  } | null>(null);
   const [touchToolbarMsgId, setTouchToolbarMsgId] = useState<string | null>(null);
 
   const handleRevealSecret = async (messageId: string) => {
@@ -416,6 +421,8 @@ export function MessageList({
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 88,
     overscan: 8,
+    // Exact height: rounding it leaves hairlines between the parts of one box
+    measureElement: (el) => el.getBoundingClientRect().height || (el as HTMLElement).offsetHeight,
     paddingEnd: footer ? FOOTER_HEIGHT : 0,
     initialRect: { width: 800, height: 600 },
     observeElementRect: (instance, cb) =>
@@ -607,6 +614,8 @@ export function MessageList({
     }
   };
 
+  const reactorsMsg = reactorsOf && messages.find((m) => m.id === reactorsOf.messageId);
+
   const toggleReaction = (msg: CachedMessage, emoji: string) => {
     const already = msg.reactions.find((r) => r.emoji === emoji);
     onToggleReaction(msg.id, emoji, Boolean(already?.reactedByMe));
@@ -730,6 +739,16 @@ export function MessageList({
               const showUnreadDivider = firstUnreadMessageId === msg.id;
 
               const grouped = isGroupedWithPrevious(prev, msg, showDateDivider, showUnreadDivider);
+              // Messages sent one after another by the same person are drawn as one box
+              const next = messages[idx + 1];
+              const continues =
+                next !== undefined &&
+                isGroupedWithPrevious(
+                  msg,
+                  next,
+                  toCalendarDayKey(new Date(next.createdAt)) !== currDayKey,
+                  firstUnreadMessageId === next.id,
+                );
               const isDeleted = msg.deletedAt !== null;
               const isPending = msg.optimisticStatus === "pending";
               const isFailed = msg.optimisticStatus === "failed";
@@ -759,13 +778,13 @@ export function MessageList({
                   key={virtualItem.key}
                   data-index={virtualItem.index}
                   ref={rowVirtualizer.measureElement}
-                  className="pb-1"
+                  className={continues ? "" : "pb-1"}
                   style={{
                     position: "absolute",
-                    top: 0,
+                    // Not a transform: that can leave hairlines between the parts of one box
+                    top: virtualItem.start,
                     left: 0,
                     width: "100%",
-                    transform: `translateY(${virtualItem.start}px)`,
                   }}
                 >
                   {showDateDivider && dateLabel && (
@@ -825,9 +844,11 @@ export function MessageList({
                         }
                         setTouchToolbarMsgId((cur) => (cur === msg.id ? null : msg.id));
                       }}
-                      className={`glass-card group relative max-w-[560px] rounded-2xl px-3 transition-colors hover:border-primary/40 ${
-                        grouped ? "py-1.5" : "py-2 mt-1.5"
-                      } ${
+                      data-grouped={grouped || undefined}
+                      data-continues={continues || undefined}
+                      className={`glass-card group relative max-w-[560px] px-3 transition-colors ${
+                        grouped ? "border-t-0! pt-1" : "mt-1.5 rounded-t-2xl pt-2"
+                      } ${continues ? "border-b-0! pb-1" : "rounded-b-2xl pb-2"} ${
                         isHighlighted ? "flash-jump-highlight ring-1 ring-primary/50" : ""
                       } ${isPending ? "opacity-60" : ""}`}
                     >
@@ -1369,17 +1390,19 @@ export function MessageList({
                                 <button
                                   key={reaction.emoji}
                                   type="button"
-                                  disabled={!canReact}
-                                  onClick={() =>
-                                    onToggleReaction(msg.id, reaction.emoji, reaction.reactedByMe)
-                                  }
+                                  disabled={!canReact && !workspaceId}
+                                  onClick={() => {
+                                    if (workspaceId)
+                                      setReactorsOf({ messageId: msg.id, emoji: reaction.emoji });
+                                    else toggleReaction(msg, reaction.emoji);
+                                  }}
                                   aria-pressed={reaction.reactedByMe}
                                   aria-label={`Reaction ${reaction.emoji} count ${reaction.count}`}
                                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[13px] border transition-colors ${
                                     reaction.reactedByMe
                                       ? "bg-[var(--accent-primary-soft)] border-primary/40 text-text font-medium"
                                       : "bg-surface border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-subtle"
-                                  } ${canReact ? "cursor-pointer" : "cursor-default opacity-80"}`}
+                                  } ${canReact || workspaceId ? "cursor-pointer" : "cursor-default opacity-80"}`}
                                 >
                                   <span>{reaction.emoji}</span>
                                   <span className="text-[12px] tabular-nums">{reaction.count}</span>
@@ -1709,6 +1732,23 @@ export function MessageList({
           }}
           workspaceId={workspaceId}
           message={forwardTargetMsg}
+        />
+      )}
+      {workspaceId && reactorsOf && reactorsMsg && (
+        <ReactorsPanel
+          workspaceId={workspaceId}
+          message={reactorsMsg}
+          emoji={reactorsOf.emoji}
+          onClose={() => setReactorsOf(null)}
+          currentUserId={currentUserId}
+          onToggle={
+            isArchived
+              ? undefined
+              : (emoji) => {
+                  setReactorsOf(null);
+                  toggleReaction(reactorsMsg, emoji);
+                }
+          }
         />
       )}
       {workspaceId && receiptTargetMsg && (
