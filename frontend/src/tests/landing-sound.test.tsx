@@ -22,7 +22,19 @@ describe("New Year landing sound", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it("is off when the site opens, and stays on for the visit after turning it on", () => {
+    const { unmount } = render(<LandingSound className="" iconClass="" />);
+    fireEvent.click(document.body);
+    expect(play).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Turn sound on" }));
+    expect(play).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<LandingSound className="" iconClass="" />);
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
   it("starts with the first click when the browser blocks it, and stops on leaving", async () => {
+    sessionStorage.setItem("newyear-landing-sound", "on");
     isBlocked = true;
     const { unmount } = render(<LandingSound className="" iconClass="" />);
     expect(await screen.findByRole("button", { name: "Play sound" })).toBeInTheDocument();
@@ -34,6 +46,7 @@ describe("New Year landing sound", () => {
   });
 
   it("starts from its own button when the browser blocked it", async () => {
+    sessionStorage.setItem("newyear-landing-sound", "on");
     isBlocked = true;
     render(<LandingSound className="" iconClass="" />);
     isBlocked = false;
@@ -42,6 +55,7 @@ describe("New Year landing sound", () => {
   });
 
   it("stays off for the rest of the visit after turning it off", async () => {
+    sessionStorage.setItem("newyear-landing-sound", "on");
     const { unmount } = render(<LandingSound className="" iconClass="" />);
     fireEvent.click(await screen.findByRole("button", { name: "Turn sound off" }));
     unmount();

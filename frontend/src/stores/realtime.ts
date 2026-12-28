@@ -27,6 +27,7 @@ import {
   type WorkspaceMemberDto,
 } from "../lib/workspace-api";
 import { useAuthStore } from "./auth";
+import { useCelebrationStore } from "../lib/celebrations";
 import { useUiStore } from "./ui";
 
 export const TYPING_EXPIRE_MS = 4_500;
@@ -696,6 +697,14 @@ export function handleRealtimeFrame(frame: RealtimeIncomingFrame): void {
           activeChannelContext?.channelId === frame.channelId &&
           isTabVisible &&
           activeChannelPinnedAtBottom;
+
+        if (
+          isTabVisible &&
+          activeChannelContext?.workspaceId === frame.workspaceId &&
+          activeChannelContext?.channelId === frame.channelId
+        ) {
+          useCelebrationStore.getState().celebrate(msg.body);
+        }
 
         if (isViewingLiveBottom) {
           scheduleMarkChannelRead(frame.workspaceId, frame.channelId, msg.id);

@@ -107,6 +107,8 @@ import {
 import { useUiStore } from "../../stores/ui";
 import { MessageList } from "../messages/message-list";
 import { AvatarContent } from "../ui/avatar-content";
+import { Fireworks } from "../messages/fireworks";
+import { useCelebrationStore } from "../../lib/celebrations";
 import { MessageComposer } from "../messages/message-composer";
 
 interface ChannelAreaProps {
@@ -543,6 +545,8 @@ export function ChannelArea({
       ...(options?.ephemeralTtlSeconds ? { ephemeralTtlSeconds: options.ephemeralTtlSeconds } : {}),
       ...(options?.isOneTimeView ? { isOneTimeView: true } : {}),
     });
+    // The others get no text of a one-time message, so nobody gets fireworks for it
+    if (!options?.isOneTimeView) useCelebrationStore.getState().celebrate(body);
   };
 
   const handleRetrySend = (message: CachedMessage) => {
@@ -808,6 +812,7 @@ export function ChannelArea({
       id="main-content"
       className="flex-1 min-w-0 lg:min-w-[480px] h-full flex flex-col relative"
     >
+      <Fireworks key={channel?.id} />
       {isRestrictedMeetingRoute ? (
         <div className="flex-1 flex flex-col items-center justify-center p-6">
           <div className="restricted-state">

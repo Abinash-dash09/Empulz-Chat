@@ -3,73 +3,125 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 interface EmojiEntry {
   emoji: string;
   name: string;
-  category: "smileys" | "gestures" | "symbols";
+  /** More words it can be found by */
+  words?: string;
 }
 
 export const CURATED_EMOJIS: readonly EmojiEntry[] = [
-  { emoji: "😀", name: "grinning", category: "smileys" },
-  { emoji: "😂", name: "joy", category: "smileys" },
-  { emoji: "🥹", name: "holding back tears", category: "smileys" },
-  { emoji: "😊", name: "blush", category: "smileys" },
-  { emoji: "😉", name: "wink", category: "smileys" },
-  { emoji: "😍", name: "heart eyes", category: "smileys" },
-  { emoji: "🤔", name: "thinking", category: "smileys" },
-  { emoji: "😮", name: "open mouth", category: "smileys" },
-  { emoji: "😢", name: "cry", category: "smileys" },
-  { emoji: "😭", name: "sob", category: "smileys" },
-  { emoji: "😎", name: "sunglasses", category: "smileys" },
-  { emoji: "🤩", name: "star struck", category: "smileys" },
-  { emoji: "🥳", name: "partying", category: "smileys" },
-  { emoji: "🤯", name: "mind blown", category: "smileys" },
-  { emoji: "😴", name: "sleeping", category: "smileys" },
-  { emoji: "😅", name: "sweat smile", category: "smileys" },
-  { emoji: "🙃", name: "upside down", category: "smileys" },
-  { emoji: "😇", name: "halo", category: "smileys" },
-  { emoji: "🤝", name: "handshake", category: "smileys" },
-  { emoji: "🙏", name: "pray thanks", category: "smileys" },
-  { emoji: "👍", name: "thumbsup like", category: "gestures" },
-  { emoji: "👎", name: "thumbsdown", category: "gestures" },
-  { emoji: "👏", name: "clap", category: "gestures" },
-  { emoji: "🙌", name: "raised hands", category: "gestures" },
-  { emoji: "👋", name: "wave hello", category: "gestures" },
-  { emoji: "💪", name: "muscle strong", category: "gestures" },
-  { emoji: "✌️", name: "peace victory", category: "gestures" },
-  { emoji: "🤞", name: "crossed fingers", category: "gestures" },
-  { emoji: "🫶", name: "heart hands", category: "gestures" },
-  { emoji: "👌", name: "ok hand", category: "gestures" },
-  { emoji: "🫡", name: "salute", category: "gestures" },
-  { emoji: "👀", name: "eyes looking", category: "gestures" },
-  { emoji: "❤️", name: "red heart love", category: "symbols" },
-  { emoji: "🧡", name: "orange heart", category: "symbols" },
-  { emoji: "💛", name: "yellow heart", category: "symbols" },
-  { emoji: "💚", name: "green heart", category: "symbols" },
-  { emoji: "💙", name: "blue heart", category: "symbols" },
-  { emoji: "💜", name: "purple heart", category: "symbols" },
-  { emoji: "🔥", name: "fire hot", category: "symbols" },
-  { emoji: "✨", name: "sparkles", category: "symbols" },
-  { emoji: "🎉", name: "tada party celebrate", category: "symbols" },
-  { emoji: "🚀", name: "rocket ship launch", category: "symbols" },
-  { emoji: "💯", name: "100", category: "symbols" },
-  { emoji: "✅", name: "check mark done", category: "symbols" },
-  { emoji: "❌", name: "cross mark cancel", category: "symbols" },
-  { emoji: "⚠️", name: "warning", category: "symbols" },
-  { emoji: "💡", name: "bulb idea", category: "symbols" },
-  { emoji: "📌", name: "pin", category: "symbols" },
-  { emoji: "🎯", name: "target bullseye", category: "symbols" },
-  { emoji: "🏆", name: "trophy win", category: "symbols" },
-  { emoji: "☕", name: "coffee", category: "symbols" },
-  { emoji: "🍕", name: "pizza", category: "symbols" },
-  { emoji: "🐛", name: "bug", category: "symbols" },
-  { emoji: "🛠️", name: "tools fix", category: "symbols" },
-  { emoji: "📝", name: "memo note", category: "symbols" },
-  { emoji: "📣", name: "megaphone announce", category: "symbols" },
-  { emoji: "🔒", name: "lock security", category: "symbols" },
-  { emoji: "⚡", name: "zap lightning fast", category: "symbols" },
-  { emoji: "🌟", name: "star", category: "symbols" },
-  { emoji: "📅", name: "calendar", category: "symbols" },
+  { emoji: "😀", name: "grinning" },
+  { emoji: "😂", name: "joy" },
+  { emoji: "🥹", name: "holding back tears" },
+  { emoji: "😊", name: "blush" },
+  { emoji: "😉", name: "wink" },
+  { emoji: "😍", name: "heart eyes" },
+  { emoji: "🤔", name: "thinking" },
+  { emoji: "😮", name: "open mouth" },
+  { emoji: "😢", name: "cry" },
+  { emoji: "😭", name: "sob" },
+  { emoji: "😎", name: "sunglasses" },
+  { emoji: "🤩", name: "star struck" },
+  { emoji: "🥳", name: "partying" },
+  { emoji: "🤯", name: "mind blown" },
+  { emoji: "😴", name: "sleeping" },
+  { emoji: "😅", name: "sweat smile" },
+  { emoji: "🙃", name: "upside down" },
+  { emoji: "😇", name: "halo" },
+  { emoji: "🤝", name: "handshake" },
+  { emoji: "🙏", name: "pray thanks" },
+  { emoji: "👍", name: "thumbsup like" },
+  { emoji: "👎", name: "thumbsdown" },
+  { emoji: "👏", name: "clap" },
+  { emoji: "🙌", name: "raised hands" },
+  { emoji: "👋", name: "wave hello" },
+  { emoji: "💪", name: "muscle strong" },
+  { emoji: "✌️", name: "peace victory" },
+  { emoji: "🤞", name: "crossed fingers" },
+  { emoji: "🫶", name: "heart hands" },
+  { emoji: "👌", name: "ok hand" },
+  { emoji: "🫡", name: "salute" },
+  { emoji: "👀", name: "eyes looking" },
+  { emoji: "❤️", name: "red heart love" },
+  { emoji: "🧡", name: "orange heart" },
+  { emoji: "💛", name: "yellow heart" },
+  { emoji: "💚", name: "green heart" },
+  { emoji: "💙", name: "blue heart" },
+  { emoji: "💜", name: "purple heart" },
+  { emoji: "🔥", name: "fire hot" },
+  { emoji: "✨", name: "sparkles" },
+  { emoji: "🎉", name: "tada party celebrate" },
+  { emoji: "🚀", name: "rocket ship launch" },
+  { emoji: "💯", name: "100" },
+  { emoji: "✅", name: "check mark done" },
+  { emoji: "❌", name: "cross mark cancel" },
+  { emoji: "⚠️", name: "warning" },
+  { emoji: "💡", name: "bulb idea" },
+  { emoji: "📌", name: "pin" },
+  { emoji: "🎯", name: "target bullseye" },
+  { emoji: "🏆", name: "trophy win" },
+  { emoji: "☕", name: "coffee" },
+  { emoji: "🍕", name: "pizza" },
+  { emoji: "🐛", name: "bug" },
+  { emoji: "🛠️", name: "tools fix" },
+  { emoji: "📝", name: "memo note" },
+  { emoji: "📣", name: "megaphone announce" },
+  { emoji: "🔒", name: "lock security" },
+  { emoji: "⚡", name: "zap lightning fast" },
+  { emoji: "🌟", name: "star" },
+  { emoji: "📅", name: "calendar" },
 ];
 
-type CategoryFilter = "all" | "smileys" | "gestures" | "symbols";
+interface EmojiGroup {
+  name: string;
+  emojis: EmojiEntry[];
+}
+
+const POPULAR = "Popular";
+const MAX_RESULTS = 240;
+const GROUP_ICONS: Record<string, string> = {
+  [POPULAR]: "⭐",
+  Smileys: "😀",
+  People: "👋",
+  Animals: "🐶",
+  Food: "🍔",
+  Travel: "✈️",
+  Activities: "⚽",
+  Objects: "💡",
+  Symbols: "❤️",
+  Flags: "🏁",
+};
+
+const withoutVariant = (emoji: string) => emoji.replace(/\uFE0F/g, "");
+
+/**
+ * Every emoji with its search words, loaded when a picker first opens.
+ * The data is generated from unicode-emoji-json and emojilib (both MIT, (c) Mu-An Chiou).
+ */
+async function loadAllEmojis(): Promise<EmojiGroup[]> {
+  const { default: data } = await import("../../assets/emoji-data.json");
+  return data.map((group) => ({
+    name: group.name,
+    emojis: group.emojis.map((line) => {
+      const [emoji = "", name = "", words = ""] = line.split("|");
+      return { emoji, name, words };
+    }),
+  }));
+}
+
+/** Every typed word has to start a word of the emoji; a match in the name comes first. */
+export function searchEmojis(entries: readonly EmojiEntry[], search: string): EmojiEntry[] {
+  const typed = search.trim().toLowerCase();
+  const terms = typed.split(/\s+/);
+  const startsAWord = (text: string, term: string) => ` ${text}`.includes(` ${term}`);
+  const inName: EmojiEntry[] = [];
+  const inWords: EmojiEntry[] = [];
+  for (const entry of entries) {
+    if (entry.emoji === typed || terms.every((t) => startsAWord(entry.name, t))) inName.push(entry);
+    else if (terms.every((t) => startsAWord(`${entry.name} ${entry.words ?? ""}`, t))) {
+      inWords.push(entry);
+    }
+  }
+  return [...inName, ...inWords].slice(0, MAX_RESULTS);
+}
 
 interface EmojiPickerProps {
   onSelect: (emoji: string) => void;
@@ -78,7 +130,7 @@ interface EmojiPickerProps {
 }
 
 export function EmojiPicker({ onSelect, onClose, align = "right" }: EmojiPickerProps) {
-  const [category, setCategory] = useState<CategoryFilter>("all");
+  const [category, setCategory] = useState(POPULAR);
   const [search, setSearch] = useState("");
   const [focusedIndex, setFocusedIndex] = useState(0);
   const pickerRef = useRef<HTMLDivElement | null>(null);
@@ -96,14 +148,33 @@ export function EmojiPicker({ onSelect, onClose, align = "right" }: EmojiPickerP
     return () => document.removeEventListener("pointerdown", handlePointerDown, true);
   }, [onClose]);
 
-  const visibleEmojis = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return CURATED_EMOJIS.filter((item) => {
-      if (category !== "all" && item.category !== category) return false;
-      if (!q) return true;
-      return item.name.includes(q) || item.emoji === q;
+  const [groups, setGroups] = useState<EmojiGroup[]>([]);
+  useEffect(() => {
+    let isOpen = true;
+    // Without the full list the popular emojis still work
+    loadAllEmojis()
+      .then((loaded) => isOpen && setGroups(loaded))
+      .catch(() => undefined);
+    return () => {
+      isOpen = false;
+    };
+  }, []);
+
+  const searchable = useMemo(() => {
+    const all = new Map(groups.flatMap((g) => g.emojis).map((e) => [withoutVariant(e.emoji), e]));
+    const popular = CURATED_EMOJIS.map((entry) => {
+      const key = withoutVariant(entry.emoji);
+      const full = all.get(key);
+      all.delete(key);
+      return full ? { ...entry, words: `${full.name} ${full.words ?? ""}` } : entry;
     });
-  }, [category, search]);
+    return [...popular, ...all.values()];
+  }, [groups]);
+
+  const visibleEmojis = useMemo(() => {
+    if (search.trim()) return searchEmojis(searchable, search);
+    return groups.find((g) => g.name === category)?.emojis ?? CURATED_EMOJIS;
+  }, [category, search, groups, searchable]);
 
   const cols = 8;
 
@@ -157,33 +228,6 @@ export function EmojiPicker({ onSelect, onClose, align = "right" }: EmojiPickerP
         align === "right" ? "right-0" : "left-0"
       }`}
     >
-      <div className="flex items-center gap-1 mb-2 border-b border-[var(--border-hairline)] pb-1.5">
-        {(
-          [
-            ["all", "All"],
-            ["smileys", "Faces"],
-            ["gestures", "Hands"],
-            ["symbols", "Objects"],
-          ] as const
-        ).map(([catKey, label]) => (
-          <button
-            key={catKey}
-            type="button"
-            onClick={() => {
-              setCategory(catKey);
-              setFocusedIndex(0);
-            }}
-            className={`px-2 py-0.5 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
-              category === catKey
-                ? "bg-[var(--bg-active)] text-primary"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
       <input
         type="search"
         aria-label="Search emoji"
@@ -192,16 +236,45 @@ export function EmojiPicker({ onSelect, onClose, align = "right" }: EmojiPickerP
           setSearch(e.target.value);
           setFocusedIndex(0);
         }}
-        placeholder="Filter Unicode emojis..."
+        placeholder="Search: happy, cake, india..."
         className="w-full px-2.5 py-1.5 mb-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       />
+
+      <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5">
+        {[POPULAR, ...groups.map((g) => g.name)].map((name) => (
+          <button
+            key={name}
+            type="button"
+            aria-label={name}
+            aria-pressed={category === name && !search.trim()}
+            title={name}
+            onClick={() => {
+              setCategory(name);
+              setSearch("");
+              setFocusedIndex(0);
+              gridRef.current?.scrollTo?.({ top: 0 });
+            }}
+            className={`grid h-7 w-[26px] place-items-center rounded-md text-sm cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+              category === name && !search.trim()
+                ? "bg-[var(--bg-active)]"
+                : "opacity-60 hover:bg-[var(--bg-hover)] hover:opacity-100"
+            }`}
+          >
+            {GROUP_ICONS[name] ?? name.slice(0, 1)}
+          </button>
+        ))}
+      </div>
+
+      <p className="mb-1 text-[11px] font-semibold text-[var(--text-muted)]">
+        {search.trim() ? "Search results" : category}
+      </p>
 
       <div
         ref={gridRef}
         role="grid"
         aria-label="Emoji options"
         onKeyDown={handleGridKeyDown}
-        className="grid grid-cols-8 gap-1 max-h-44 overflow-y-auto"
+        className="grid grid-cols-8 gap-1 h-48 content-start overflow-y-auto"
       >
         {visibleEmojis.length === 0 ? (
           <p className="col-span-8 text-center text-xs text-[var(--text-muted)] py-3">
@@ -214,6 +287,7 @@ export function EmojiPicker({ onSelect, onClose, align = "right" }: EmojiPickerP
               type="button"
               data-emoji-idx={idx}
               aria-label={`Emoji ${item.name} ${item.emoji}`}
+              title={item.name}
               onClick={() => onSelect(item.emoji)}
               className={`h-7 w-7 flex items-center justify-center rounded-md text-base hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                 idx === focusedIndex ? "bg-[var(--bg-hover)]" : ""

@@ -155,7 +155,7 @@ export function StatusModal({
         </DialogHeader>
 
         <form onSubmit={handleSave} className="space-y-4">
-          <div className="relative flex items-center gap-2">
+          <div className="relative flex items-center gap-2 flex-wrap">
             <button
               type="button"
               aria-label="Choose status emoji"
@@ -176,10 +176,10 @@ export function StatusModal({
               onChange={(e) => setText(e.target.value)}
               maxLength={100}
               placeholder="What's your status?"
-              className="flex-1 h-10 px-3 rounded-[var(--radius-control)] bg-background border border-[var(--border-hairline)] text-sm text-text placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-w-0 flex-1 h-10 px-3 rounded-[var(--radius-control)] bg-background border border-[var(--border-hairline)] text-sm text-text placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
             {pickerOpen && (
-              <div className="absolute left-0 top-full mt-1.5 z-40">
+              <div className="basis-full">
                 <EmojiPicker
                   align="left"
                   onClose={() => setPickerOpen(false)}
