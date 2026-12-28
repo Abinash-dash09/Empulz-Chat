@@ -173,18 +173,10 @@ export function WorkspaceRail({
         )}
       </div>
 
-      {/* Bottom Controls: Settings, Theme Toggle & User Presence Avatar */}
+      {/* Bottom Controls: Theme Toggle, Settings & User Presence Avatar */}
       <div className="flex flex-col items-center gap-3 pt-3">
         {/* First, so the buttons below stay in place when it comes and goes with dark mode */}
         <LightsSwitch />
-        <Link
-          to="/settings/profile"
-          aria-label="Profile and session settings"
-          title="Settings"
-          className="glass-chip h-9 w-9 shrink-0 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-        >
-          <Settings className="h-4 w-4" aria-hidden="true" />
-        </Link>
         <button
           type="button"
           onClick={() => setTheme(effectiveTheme === "dark" ? "light" : "dark")}
@@ -198,6 +190,14 @@ export function WorkspaceRail({
             <Moon className="h-4 w-4" aria-hidden="true" />
           )}
         </button>
+        <Link
+          to="/settings/profile"
+          aria-label="Profile and session settings"
+          title="Settings"
+          className="glass-chip h-9 w-9 shrink-0 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          <Settings className="h-4 w-4" aria-hidden="true" />
+        </Link>
 
         {currentUser && (
           <button

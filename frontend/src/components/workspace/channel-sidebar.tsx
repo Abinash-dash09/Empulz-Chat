@@ -11,7 +11,6 @@ import {
   Lock,
   LogOut,
   Megaphone,
-  MessageSquarePlus,
   Plus,
   Search,
   Settings,
@@ -97,14 +96,13 @@ export function ChannelSidebar({
 
   const [workspaceDropdownOpen, setWorkspaceDropdownOpen] = useState(false);
   const [channelsExpanded, setChannelsExpanded] = useState(true);
-  const [dmsExpanded, setDmsExpanded] = useState(true);
+  const [membersExpanded, setMembersExpanded] = useState(false);
   const { meeting, isInvited: isMeetingInvited } = useUpcomingMeeting();
   const isLiveMeeting = isMeetingInvited && meeting?.status === "in_progress";
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
   const [createCategoryId, setCreateCategoryId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [browseOpen, setBrowseOpen] = useState(false);
-  const [dmOpen, setDmOpen] = useState(false);
   const [roleRequestOpen, setRoleRequestOpen] = useState(false);
   const [selectedRoleId, setSelectedRoleId] = useState("");
   const [roleReason, setRoleReason] = useState("");
@@ -224,6 +222,19 @@ export function ChannelSidebar({
     (c): c is PublicOrPrivateChannelDto => c.type === "public" && !c.isMember && !c.archivedAt,
   );
   const dmChannels = channels.filter((c): c is DmChannelDto => c.type === "dm");
+  const dmByMemberId = new Map(
+    dmChannels.flatMap((dm) => (!dm.isGroupDm && dm.otherUser ? [[dm.otherUser.id, dm]] : [])),
+  );
+  const sortedMembers = [...(membersList ?? [])].sort(
+    (a, b) =>
+      Number(Boolean(presenceMap?.[b.id])) - Number(Boolean(presenceMap?.[a.id])) ||
+      a.displayName.localeCompare(b.displayName),
+  );
+  // Group chats, and chats with people who left the workspace, have no member row to open them from
+  const otherDms = dmChannels.filter(
+    (dm) => dm.isGroupDm || !dm.otherUser || !memberById.has(dm.otherUser.id),
+  );
+  const unreadDmCount = dmChannels.filter((dm) => dm.hasUnread && !mutedChannelIds[dm.id]).length;
 
   const totalUnreadChannels = useMemo(() => channels.filter((c) => c.hasUnread).length, [channels]);
   const totalMentionCount = useMemo(
@@ -304,7 +315,6 @@ export function ChannelSidebar({
     try {
       const dm = await createOrGetDm(workspace.id, userId);
       await queryClient.invalidateQueries({ queryKey: workspaceKeys.channels(workspace.id) });
-      setDmOpen(false);
       setMainNavFilter("channel");
       navigate(`/w/${workspace.id}/c/${dm.id}`);
     } catch (err) {
@@ -312,6 +322,100 @@ export function ChannelSidebar({
     } finally {
       setCreatingDmUserId(null);
     }
+  };
+
+  /** One person or group chat. A member nobody has written to yet has no chat: a click starts it. */
+  const renderChatRow = (dm?: DmChannelDto, member?: WorkspaceMemberDto) => {
+    const isActive = mainNavFilter === "channel" && Boolean(dm) && dm?.id === activeChannelId;
+    const isGroupDm = Boolean(dm?.isGroupDm);
+    const label = isGroupDm
+      ? dm?.name || dm?.members?.map((m) => m.displayName).join(", ") || "Group DM"
+      : (member?.displayName ?? dm?.otherUser?.displayName ?? "Direct Message");
+    const userId = member?.id ?? dm?.otherUser?.id ?? dm?.id ?? "";
+    const isUnread = dm?.hasUnread === true;
+    const isMuted = Boolean(dm && mutedChannelIds[dm.id]);
+    const mentionCount = dm?.mentionCount ?? 0;
+    const isOnline = Boolean(!isGroupDm && presenceMap?.[userId]);
+    const className = `w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] border border-transparent text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+      isActive
+        ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
+        : isMuted
+          ? "text-muted/60 opacity-60 hover:bg-[var(--bg-hover)]"
+          : isUnread
+            ? "text-text font-semibold hover:bg-[var(--bg-hover)]"
+            : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+    }`;
+    const content = (
+      <>
+        <span className="flex items-center gap-2 min-w-0">
+          {isGroupDm ? (
+            <span className="relative shrink-0 flex items-center">
+              <span className="w-5 h-5 rounded-md bg-[var(--accent-primary-soft)] text-primary font-bold text-[10px] flex items-center justify-center border border-primary/30">
+                <Users className="h-3 w-3" />
+              </span>
+              {dm?.members && dm.members.length > 0 && (
+                <span className="ml-0.5 px-1 rounded bg-surface border border-[var(--border-hairline)] text-[9px] text-muted">
+                  {dm.members.length}
+                </span>
+              )}
+            </span>
+          ) : (
+            <span className="relative shrink-0">
+              <span
+                className={`w-5 h-5 rounded-full font-semibold text-[10px] flex items-center justify-center ${getAvatarTone(userId)}`}
+              >
+                <AvatarContent userId={userId}>{getInitials(label)}</AvatarContent>
+              </span>
+              <span className="absolute -bottom-0.5 -right-0.5">
+                <PresenceDot online={isOnline} />
+              </span>
+            </span>
+          )}
+          <span className="truncate">{label}</span>
+          {userId === currentUser?.id && <span className="text-xs text-muted">(you)</span>}
+          {isMuted && (
+            <BellOff className="h-3 w-3 shrink-0 text-muted" aria-label="Muted conversation" />
+          )}
+          {member?.customStatusEmoji && (
+            <span className="text-xs shrink-0" title={member.customStatusText ?? undefined}>
+              {member.customStatusEmoji}
+            </span>
+          )}
+        </span>
+        {mentionCount > 0 ? (
+          <span
+            aria-label={`${mentionCount} unread mentions`}
+            className="px-1.5 py-0.2 rounded-full bg-mention text-mention-text text-[10px] font-bold leading-4 tabular-nums shrink-0"
+          >
+            {mentionCount >= 100 ? "99+" : mentionCount}
+          </span>
+        ) : isUnread && !isActive && !isMuted ? (
+          <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+        ) : null}
+      </>
+    );
+    return dm ? (
+      <Link
+        key={dm.id}
+        to={`/w/${workspace.id}/c/${dm.id}`}
+        onClick={() => setMainNavFilter("channel")}
+        aria-current={isActive ? "page" : undefined}
+        className={className}
+      >
+        {content}
+      </Link>
+    ) : (
+      <button
+        key={userId}
+        type="button"
+        onClick={() => void handleStartDm(userId)}
+        disabled={creatingDmUserId === userId}
+        title={`Message ${label}`}
+        className={className}
+      >
+        {content}
+      </button>
+    );
   };
 
   const quickSwitcherModalNode = (
@@ -350,7 +454,7 @@ export function ChannelSidebar({
 
   return (
     <aside
-      aria-label="Channels and Direct Messages"
+      aria-label="Channels and members"
       className="w-full lg:w-[248px] shrink-0 h-full glass-sidebar flex flex-col select-none relative z-20"
     >
       {/* Workspace Header */}
@@ -871,141 +975,62 @@ export function ChannelSidebar({
               );
             })()}
 
-            {/* DIRECT MESSAGES SECTION */}
-            <div className="group/dms">
+            {/* DIRECT MESSAGE SECTION: everyone in the workspace; a click opens the chat with that person */}
+            <div className="group/members">
               <div className="flex items-center justify-between px-2 mb-1">
                 <button
                   type="button"
-                  onClick={() => setDmsExpanded((v) => !v)}
-                  className="flex items-center gap-1 group/sec text-[11.5px] font-semibold tracking-wide uppercase text-[var(--text-secondary)] hover:text-text cursor-pointer"
+                  onClick={() => setMembersExpanded((v) => !v)}
+                  aria-expanded={membersExpanded}
+                  className="flex items-center gap-1 text-[11.5px] font-semibold tracking-wide uppercase text-[var(--text-secondary)] hover:text-text cursor-pointer"
                 >
-                  {dmsExpanded ? (
-                    <ChevronDown className="order-last h-3 w-3 opacity-0 transition-opacity group-hover/sec:opacity-100 pointer-coarse:opacity-100" />
+                  <span>Direct message{membersList ? ` (${membersList.length})` : ""}</span>
+                  {membersExpanded ? (
+                    <ChevronDown className="h-3 w-3" aria-hidden="true" />
                   ) : (
-                    <ChevronRight className="order-last h-3 w-3" />
+                    <ChevronRight className="h-3 w-3" aria-hidden="true" />
                   )}
-                  <span>Direct messages</span>
+                  {!membersExpanded && unreadDmCount > 0 && (
+                    <span
+                      aria-label={`${unreadDmCount} unread direct ${unreadDmCount === 1 ? "message" : "messages"}`}
+                      className="px-1.5 rounded-full bg-mention text-mention-text text-[10px] font-bold leading-4 tabular-nums"
+                    >
+                      {unreadDmCount > 99 ? "99+" : unreadDmCount}
+                    </span>
+                  )}
                 </button>
-                <div className="flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setGroupDmOpen(true)}
-                    aria-label="Start a direct message"
-                    title="New group DM"
-                    className="p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-80 group-hover/dms:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDmOpen(true)}
-                    aria-label="New message"
-                    title="New direct message"
-                    className="order-first p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-0 group-hover/dms:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                  >
-                    <MessageSquarePlus className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setGroupDmOpen(true)}
+                  aria-label="New group message"
+                  title="New group message"
+                  className="p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-80 group-hover/members:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
               </div>
 
-              {dmsExpanded && (
+              {membersExpanded && (
                 <div className="space-y-0.5 text-[13px]">
-                  {dmChannels.length === 0 ? (
-                    <p className="px-2.5 py-1.5 text-xs text-[var(--text-muted)]">
-                      No direct messages yet.
+                  {membersQuery.isLoading && (
+                    <p role="status" className="px-2.5 py-1.5 text-xs text-muted">
+                      Loading members...
                     </p>
-                  ) : (
-                    dmChannels.map((dm) => {
-                      const isActive = mainNavFilter === "channel" && dm.id === activeChannelId;
-                      const isGroupDm = Boolean(dm.isGroupDm);
-                      const label = isGroupDm
-                        ? dm.name || dm.members?.map((m) => m.displayName).join(", ") || "Group DM"
-                        : (dm.otherUser?.displayName ?? "Direct Message");
-                      const isUnread = dm.hasUnread === true;
-                      const isMuted = Boolean(mutedChannelIds[dm.id]);
-                      const mentionCount = dm.mentionCount ?? 0;
-                      const isOnline = Boolean(
-                        !isGroupDm && dm.otherUser?.id && presenceMap?.[dm.otherUser.id],
-                      );
-                      const partner =
-                        !isGroupDm && dm.otherUser?.id
-                          ? memberById.get(dm.otherUser.id)
-                          : undefined;
-                      return (
-                        <Link
-                          key={dm.id}
-                          to={`/w/${workspace.id}/c/${dm.id}`}
-                          onClick={() => setMainNavFilter("channel")}
-                          aria-current={isActive ? "page" : undefined}
-                          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                            isActive
-                              ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
-                              : isMuted
-                                ? "text-muted/60 opacity-60 hover:bg-[var(--bg-hover)]"
-                                : isUnread
-                                  ? "text-text font-semibold hover:bg-[var(--bg-hover)]"
-                                  : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                          }`}
-                        >
-                          <span className="flex items-center gap-2 min-w-0">
-                            {isGroupDm ? (
-                              <span className="relative shrink-0 flex items-center">
-                                <span className="w-5 h-5 rounded-md bg-[var(--accent-primary-soft)] text-primary font-bold text-[10px] flex items-center justify-center border border-primary/30">
-                                  <Users className="h-3 w-3" />
-                                </span>
-                                {dm.members && dm.members.length > 0 && (
-                                  <span className="ml-0.5 px-1 rounded bg-surface border border-[var(--border-hairline)] text-[9px] text-muted">
-                                    {dm.members.length}
-                                  </span>
-                                )}
-                              </span>
-                            ) : (
-                              <span className="relative shrink-0">
-                                <span
-                                  className={`w-5 h-5 rounded-full font-semibold text-[10px] flex items-center justify-center ${getAvatarTone(dm.otherUser?.id ?? dm.id)}`}
-                                >
-                                  <AvatarContent userId={dm.otherUser?.id ?? dm.id}>
-                                    {getInitials(label)}
-                                  </AvatarContent>
-                                </span>
-                                <span className="absolute -bottom-0.5 -right-0.5">
-                                  <PresenceDot online={isOnline} />
-                                </span>
-                              </span>
-                            )}
-                            <span className="truncate">{label}</span>
-                            {isMuted && (
-                              <BellOff
-                                className="h-3 w-3 shrink-0 text-muted"
-                                aria-label="Muted conversation"
-                              />
-                            )}
-                            {partner?.customStatusEmoji && (
-                              <span
-                                className="text-xs shrink-0"
-                                title={partner.customStatusText ?? undefined}
-                              >
-                                {partner.customStatusEmoji}
-                              </span>
-                            )}
-                          </span>
-                          {mentionCount > 0 ? (
-                            <span
-                              aria-label={`${mentionCount} unread mentions`}
-                              className="px-1.5 py-0.2 rounded-full bg-mention text-mention-text text-[10px] font-bold leading-4 tabular-nums shrink-0"
-                            >
-                              {mentionCount >= 100 ? "99+" : mentionCount}
-                            </span>
-                          ) : isUnread && !isActive && !isMuted ? (
-                            <span
-                              aria-hidden="true"
-                              className="w-1.5 h-1.5 rounded-full bg-primary shrink-0"
-                            />
-                          ) : null}
-                        </Link>
-                      );
-                    })
                   )}
+                  {membersQuery.isError && (
+                    <div className="px-2.5 py-1.5 space-y-2">
+                      <p role="alert" className="text-xs text-danger">
+                        Failed to load members.
+                      </p>
+                      <Button size="sm" variant="outline" onClick={() => membersQuery.refetch()}>
+                        Retry
+                      </Button>
+                    </div>
+                  )}
+                  {sortedMembers.map((member) =>
+                    renderChatRow(dmByMemberId.get(member.id), member),
+                  )}
+                  {otherDms.map((dm) => renderChatRow(dm))}
                 </div>
               )}
             </div>
@@ -1181,59 +1206,6 @@ export function ChannelSidebar({
           void navigate(`/w/${workspace.id}/c/${channelId}`);
         }}
       />
-
-      {/* New Direct Message Dialog */}
-      <Dialog open={dmOpen} onOpenChange={setDmOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>New message</DialogTitle>
-            <DialogDescription>
-              Select a member of {workspace.name} to open a direct message.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-2 max-h-72 overflow-y-auto">
-            {membersQuery.isLoading ? (
-              <div role="status" className="text-xs text-[var(--text-muted)] py-4 text-center">
-                Loading members...
-              </div>
-            ) : membersQuery.isError ? (
-              <div className="text-center py-4 space-y-2">
-                <p role="alert" className="text-xs text-danger">
-                  Failed to load members.
-                </p>
-                <Button size="sm" variant="outline" onClick={() => membersQuery.refetch()}>
-                  Retry
-                </Button>
-              </div>
-            ) : (membersQuery.data ?? []).length === 0 ? (
-              <p className="text-sm text-[var(--text-muted)] py-4 text-center">No members found.</p>
-            ) : (
-              (membersQuery.data ?? []).map((member) => (
-                <button
-                  key={member.id}
-                  type="button"
-                  onClick={() => handleStartDm(member.id)}
-                  disabled={creatingDmUserId === member.id}
-                  className="w-full flex items-center justify-between p-3 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-background hover:border-primary/50 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-text truncate">
-                      {member.displayName}
-                    </div>
-                    {member.email && (
-                      <div className="text-xs text-muted truncate">{member.email}</div>
-                    )}
-                  </div>
-                  <span className="text-xs font-medium text-primary shrink-0">
-                    {creatingDmUserId === member.id ? "Opening..." : "Message"}
-                  </span>
-                </button>
-              ))
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {/* Sidebar Footer: Status + Visual Audio Placeholders + Profile Settings */}
       {currentUser && (
