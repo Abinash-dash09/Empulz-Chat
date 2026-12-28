@@ -420,7 +420,25 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         });
       }
 
-      if (!deps.mediaDispatcher) {
+      let queuedForWorker = false;
+      if (deps.mediaDispatcher) {
+        try {
+          await deps.mediaDispatcher.enqueue({
+            attachmentId: existing.id,
+            workspaceId,
+            storageKey: existing.storage_key,
+            mimeType: existing.mime_type,
+          });
+          queuedForWorker = true;
+        } catch (err) {
+          request.log.warn(
+            { err, attachmentId: existing.id },
+            "Failed to enqueue media processing job; falling back to inline processing",
+          );
+        }
+      }
+
+      if (!queuedForWorker) {
         try {
           const outcome = await processMediaAttachment(
             {
@@ -480,22 +498,6 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           return res.rows[0]!;
         },
       );
-
-      if (deps.mediaDispatcher) {
-        try {
-          await deps.mediaDispatcher.enqueue({
-            attachmentId: completed.id,
-            workspaceId,
-            storageKey: completed.storage_key,
-            mimeType: completed.mime_type,
-          });
-        } catch (err) {
-          request.log.warn(
-            { err, attachmentId: completed.id },
-            "Failed to enqueue media processing job",
-          );
-        }
-      }
 
       const dto: AttachmentDto = {
         id: completed.id,

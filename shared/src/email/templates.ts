@@ -163,3 +163,75 @@ export function renderWorkspaceInviteEmail(params: {
 
   return { subject, text, html };
 }
+
+export function renderNotificationEmail(params: {
+  senderName: string;
+  workspaceName: string;
+  channelName: string;
+  messagePreview: string;
+  attachmentNames?: string[];
+  openUrl: string;
+  brandName?: string;
+}): { subject: string; text: string; html: string } {
+  const brand = params.brandName ?? BRAND_NAME;
+  const trimmed = params.messagePreview.trim();
+  const truncatedPreview = trimmed.length > 500 ? `${trimmed.slice(0, 497)}...` : trimmed;
+  const attachments = (params.attachmentNames ?? []).filter((n) => n.trim().length > 0);
+  const footer =
+    "This is an automated email, please do not reply. Mute the channel to stop these emails.";
+
+  const subject = `${params.senderName} in #${params.channelName} (${params.workspaceName})`;
+  const textLines = [
+    `${params.senderName} posted in #${params.channelName} (${params.workspaceName}):`,
+    "",
+  ];
+  if (truncatedPreview) {
+    textLines.push(truncatedPreview, "");
+  }
+  if (attachments.length > 0) {
+    textLines.push(`Attachments: ${attachments.join(", ")}`, "");
+  }
+  textLines.push(`Open in ${brand}: ${params.openUrl}`, "", footer);
+  const text = textLines.join("\n");
+
+  const safeBrand = escapeHtml(brand);
+  const safeSender = escapeHtml(params.senderName);
+  const safeWorkspace = escapeHtml(params.workspaceName);
+  const safeChannel = escapeHtml(params.channelName);
+  const safePreview = escapeHtml(truncatedPreview);
+  const safeUrl = escapeHtml(params.openUrl);
+  const safeFooter = escapeHtml(footer);
+  const attachmentsHtml =
+    attachments.length > 0
+      ? `<p style="margin: 0 0 16px; font-size: 13px; color: #374151;"><strong>Attachments:</strong> ${attachments
+          .map((n) => escapeHtml(n))
+          .join(", ")}</p>`
+      : "";
+  const previewHtml = safePreview
+    ? `<blockquote style="margin: 0 0 16px; padding: 12px 14px; background: #f3f4f6; border-left: 3px solid #2563eb; border-radius: 6px; font-size: 14px; line-height: 1.5; white-space: pre-wrap;">${safePreview}</blockquote>`
+    : "";
+
+  const html = `<!doctype html>
+<html lang="en">
+  <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #111827; background: #f9fafb; padding: 24px;">
+    <div style="max-width: 520px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 24px;">
+      <h1 style="margin: 0 0 12px; font-size: 18px; color: #111827;">${safeBrand}</h1>
+      <p style="margin: 0 0 14px; font-size: 14px; line-height: 1.5;">
+        <strong>${safeSender}</strong> in <strong>#${safeChannel}</strong> (${safeWorkspace})
+      </p>
+      ${previewHtml}
+      ${attachmentsHtml}
+      <p style="margin: 0 0 20px;">
+        <a href="${safeUrl}" style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 10px 18px; border-radius: 8px;">
+          Open in ${safeBrand}
+        </a>
+      </p>
+      <p style="margin: 0; font-size: 12px; color: #6b7280;">
+        ${safeFooter}
+      </p>
+    </div>
+  </body>
+</html>`;
+
+  return { subject, text, html };
+}

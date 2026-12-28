@@ -27,7 +27,7 @@ export function buildRedisConnectionOptions<T extends object = RedisConnectionOp
 ): T & { tls?: RedisTlsOptions } {
   return {
     ...overrides,
-    ...(isRedisTlsUrl(url) ? { tls: { rejectUnauthorized: false } } : {}),
+    ...(isRedisTlsUrl(url) ? { tls: { rejectUnauthorized: true } } : {}),
   };
 }
 

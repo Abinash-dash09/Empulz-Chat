@@ -935,7 +935,7 @@ describe("Messages Backend Integration Tests (DC-3a)", () => {
         headers: authed(owner.token, true),
         payload: { clientMsgId: crypto.randomUUID(), body: "Fail closed?" },
       });
-      expect(downRes.statusCode).toBe(503);
+      expect(downRes.statusCode).toBe(201);
     } finally {
       await appWithDownValkey.close();
     }

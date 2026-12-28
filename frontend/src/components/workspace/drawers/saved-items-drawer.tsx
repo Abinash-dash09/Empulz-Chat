@@ -13,6 +13,7 @@ import {
 import { useUiStore } from "../../../stores/ui";
 import { AvatarContent } from "../../ui/avatar-content";
 import { getAvatarTone } from "../../../lib/avatar-colors";
+import { FormattedBody } from "../../messages/formatted-body";
 
 interface SavedItemsDrawerProps {
   workspaceId: string;
@@ -142,11 +143,22 @@ export function SavedItemsDrawer({ workspaceId, onJumpToMessage, onClose }: Save
                   <div className="text-xs font-semibold text-[var(--text-primary)]">
                     {item.message.author.displayName}
                   </div>
-                  <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap break-words">
-                    {item.message.body === null
-                      ? "(Message deleted)"
-                      : item.message.body.trim() || "Sent a file"}
-                  </p>
+                  <div className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap break-words">
+                    {item.message.body === null ? (
+                      "(Message deleted)"
+                    ) : item.message.body.trim() ? (
+                      <FormattedBody
+                        body={item.message.body}
+                        channelLinks={item.message.channelLinks}
+                        onChannelClick={(cid) => {
+                          onClose();
+                          onJumpToMessage(cid, item.messageId);
+                        }}
+                      />
+                    ) : (
+                      "Sent a file"
+                    )}
+                  </div>
                 </div>
               </div>
 

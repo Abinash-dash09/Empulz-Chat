@@ -7,6 +7,10 @@ import {
   type AttachmentDto,
   type SearchMessageItemDto,
 } from "@empulz/shared";
+import {
+  pickChannelLinksForBody,
+  resolveChannelLinksForViewer,
+} from "../messages/channel-links.js";
 import type { AppDependencies } from "../app.js";
 import { createRequireAuth } from "../auth/middleware.js";
 import { createRateLimiter, type ValkeyRateLimitClient } from "../auth/rate-limiter.js";
@@ -237,22 +241,31 @@ export const searchRoutes: FastifyPluginAsync<SearchRoutesOptions> = async (fast
           const hasMore = res.rows.length > query.limit;
           const sliced = res.rows.slice(0, query.limit);
           const nextCursor = hasMore && sliced.length > 0 ? sliced[sliced.length - 1]!.id : null;
+          const linksMap = await resolveChannelLinksForViewer(
+            client,
+            { workspaceId, userId: principal.userId, workspaceRole: request.membership!.role },
+            sliced.map((r) => r.body),
+          );
 
-          const items: SearchMessageItemDto[] = sliced.map((row) => ({
-            id: row.id,
-            channelId: row.channel_id,
-            channelName: row.channel_name,
-            channelType: row.channel_type,
-            author: {
-              id: row.author_id,
-              displayName: row.author_display_name ?? "Unknown User",
-              avatarUrl: row.author_avatar_url ?? null,
-            },
-            body: row.body,
-            createdAt: row.created_at,
-            editedAt: row.edited_at,
-            attachments: mapAttachmentRows(row.attachments),
-          }));
+          const items: SearchMessageItemDto[] = sliced.map((row) => {
+            const channelLinks = pickChannelLinksForBody(row.body, linksMap);
+            return {
+              id: row.id,
+              channelId: row.channel_id,
+              channelName: row.channel_name,
+              channelType: row.channel_type,
+              author: {
+                id: row.author_id,
+                displayName: row.author_display_name ?? "Unknown User",
+                avatarUrl: row.author_avatar_url ?? null,
+              },
+              body: row.body,
+              ...(channelLinks && channelLinks.length > 0 ? { channelLinks } : {}),
+              createdAt: row.created_at,
+              editedAt: row.edited_at,
+              attachments: mapAttachmentRows(row.attachments),
+            };
+          });
 
           return { items, nextCursor };
         },

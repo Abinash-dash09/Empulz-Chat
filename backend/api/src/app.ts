@@ -41,6 +41,10 @@ import {
   createBullMqScheduledMessageDispatcher,
   type ScheduledMessageDispatcher,
 } from "./messages/scheduled-queue.js";
+import {
+  createBullMqNotificationEmailDispatcher,
+  type NotificationEmailDispatcher,
+} from "./notifications/notification-email-queue.js";
 import { savedRemindersRoutes } from "./messages/saved-reminders-routes.js";
 import {
   createBullMqReminderDispatcher,
@@ -152,6 +156,7 @@ export interface AppDependencies {
   dataExportDispatcher?: DataExportDispatcher;
   reminderDispatcher?: ReminderDispatcher;
   pushDispatcher?: PushDispatcher;
+  notificationEmailDispatcher?: NotificationEmailDispatcher;
   calendarSyncScheduler?: CalendarSyncScheduler;
   githubOAuth?: GitHubOAuthClient;
   googleOAuth?: GoogleOAuthClient;
@@ -673,6 +678,14 @@ export async function buildApp(
     !deps.pushDispatcher && hasRealValkeyClient
       ? createBullMqPushDispatcher(deps.config.VALKEY_URL)
       : null;
+  const notificationEmailsActive =
+    hasRealValkeyClient &&
+    Boolean(deps.config.NOTIFICATION_EMAILS_ENABLED) &&
+    Boolean(deps.config.RESEND_API_KEY && deps.config.EMAIL_FROM);
+  const ownedNotificationEmailDispatcher =
+    !deps.notificationEmailDispatcher && notificationEmailsActive
+      ? createBullMqNotificationEmailDispatcher(deps.config.VALKEY_URL)
+      : null;
   const ownedCalendarSyncScheduler =
     !deps.calendarSyncScheduler && hasRealValkeyClient
       ? createBullMqCalendarSyncScheduler(deps.config.VALKEY_URL)
@@ -696,6 +709,8 @@ export async function buildApp(
     dataExportDispatcher: deps.dataExportDispatcher ?? ownedDataExportDispatcher ?? undefined,
     reminderDispatcher: deps.reminderDispatcher ?? ownedReminderDispatcher ?? undefined,
     pushDispatcher: deps.pushDispatcher ?? ownedPushDispatcher ?? undefined,
+    notificationEmailDispatcher:
+      deps.notificationEmailDispatcher ?? ownedNotificationEmailDispatcher ?? undefined,
     calendarSyncScheduler: deps.calendarSyncScheduler ?? ownedCalendarSyncScheduler ?? undefined,
     mediaDispatcher: deps.mediaDispatcher ?? ownedMediaDispatcher ?? undefined,
     workspaceExportDispatcher:
@@ -772,6 +787,7 @@ export async function buildApp(
     await ownedDataExportDispatcher?.close?.();
     await ownedReminderDispatcher?.close?.();
     await ownedPushDispatcher?.close?.();
+    await ownedNotificationEmailDispatcher?.close?.();
     await ownedCalendarSyncScheduler?.close?.();
     await ownedMediaDispatcher?.close?.();
     await ownedWorkspaceExportDispatcher?.close?.();

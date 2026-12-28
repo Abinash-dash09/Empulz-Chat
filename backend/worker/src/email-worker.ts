@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { Worker, type Job } from "bullmq";
 import type { Redis } from "ioredis";
+import { attachWorkerErrorHandler, BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
 import {
   EMAIL_DELIVERY_QUEUE_NAME,
   emailDeliveryJobSchema,
@@ -132,8 +133,11 @@ export function createEmailDeliveryWorker(
       connection: options.connection,
       concurrency: options.concurrency ?? 5,
       autorun: options.autorun ?? true,
+      ...BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS,
     },
   );
+
+  attachWorkerErrorHandler(worker, EMAIL_DELIVERY_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error(

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Check, Copy, Terminal } from "lucide-react";
+import type { ChannelLinkDto } from "@empulz/shared";
 import {
   parseMarkdownLite,
   type BlockNode,
@@ -15,8 +16,10 @@ export interface HighlightKeyword {
 interface FormattedBodyProps {
   body: string;
   mentionTargets?: MentionTarget[];
+  channelLinks?: ChannelLinkDto[];
   currentUserId?: string;
   onMentionClick?: (userId: string) => void;
+  onChannelClick?: (channelId: string) => void;
   highlightKeywords?: HighlightKeyword[];
 }
 
@@ -117,6 +120,7 @@ function renderInline(
   keyPrefix: string,
   onMentionClick?: (userId: string) => void,
   highlightKeywords?: HighlightKeyword[],
+  onChannelClick?: (channelId: string) => void,
 ): React.ReactNode[] {
   return nodes.map((node, idx) => {
     const key = `${keyPrefix}-${idx}`;
@@ -139,25 +143,53 @@ function renderInline(
       case "bold":
         return (
           <strong key={key} className="font-semibold text-[var(--text-primary)]">
-            {renderInline(node.children, currentUserId, key, onMentionClick, highlightKeywords)}
+            {renderInline(
+              node.children,
+              currentUserId,
+              key,
+              onMentionClick,
+              highlightKeywords,
+              onChannelClick,
+            )}
           </strong>
         );
       case "italic":
         return (
           <em key={key} className="italic opacity-90">
-            {renderInline(node.children, currentUserId, key, onMentionClick, highlightKeywords)}
+            {renderInline(
+              node.children,
+              currentUserId,
+              key,
+              onMentionClick,
+              highlightKeywords,
+              onChannelClick,
+            )}
           </em>
         );
       case "underline":
         return (
           <span key={key} className="underline underline-offset-2">
-            {renderInline(node.children, currentUserId, key, onMentionClick, highlightKeywords)}
+            {renderInline(
+              node.children,
+              currentUserId,
+              key,
+              onMentionClick,
+              highlightKeywords,
+              onChannelClick,
+            )}
           </span>
         );
       case "strike":
         return (
           <del key={key} className="line-through opacity-75">
-            {renderInline(node.children, currentUserId, key, onMentionClick, highlightKeywords)}
+            {renderInline(
+              node.children,
+              currentUserId,
+              key,
+              onMentionClick,
+              highlightKeywords,
+              onChannelClick,
+            )}
           </del>
         );
       case "link":
@@ -172,6 +204,30 @@ function renderInline(
             {node.label}
           </a>
         );
+      case "channel_link": {
+        if (node.accessible && node.channelName) {
+          return (
+            <button
+              key={key}
+              type="button"
+              data-testid="channel-link-pill"
+              onClick={() => onChannelClick?.(node.channelId)}
+              className="inline-flex items-center px-1.5 py-0.2 mx-0.5 rounded bg-[var(--accent-primary-soft)] hover:bg-[var(--bg-active)] text-primary border border-primary/25 font-medium text-[12.5px] cursor-pointer transition-colors"
+            >
+              #{node.channelName}
+            </button>
+          );
+        }
+        return (
+          <span
+            key={key}
+            data-testid="channel-link-private"
+            className="inline-flex items-center px-1.5 py-0.2 mx-0.5 rounded bg-surface-elevated text-muted border border-border-subtle font-medium text-[12.5px]"
+          >
+            #private-channel
+          </span>
+        );
+      }
       case "broadcast_mention":
         return (
           <span
@@ -215,6 +271,7 @@ function renderBlock(
   keyPrefix: string,
   onMentionClick?: (userId: string) => void,
   highlightKeywords?: HighlightKeyword[],
+  onChannelClick?: (channelId: string) => void,
 ): React.ReactNode {
   switch (block.type) {
     case "paragraph":
@@ -223,7 +280,14 @@ function renderBlock(
           key={keyPrefix}
           className="text-[14px] leading-[1.48] text-[var(--text-primary)] whitespace-pre-wrap break-words"
         >
-          {renderInline(block.inlines, currentUserId, keyPrefix, onMentionClick, highlightKeywords)}
+          {renderInline(
+            block.inlines,
+            currentUserId,
+            keyPrefix,
+            onMentionClick,
+            highlightKeywords,
+            onChannelClick,
+          )}
         </p>
       );
     case "heading": {
@@ -236,7 +300,14 @@ function renderBlock(
       const Tag = block.level === 1 ? "h1" : block.level === 2 ? "h2" : "h3";
       return (
         <Tag key={keyPrefix} className={headingClass}>
-          {renderInline(block.inlines, currentUserId, keyPrefix, onMentionClick, highlightKeywords)}
+          {renderInline(
+            block.inlines,
+            currentUserId,
+            keyPrefix,
+            onMentionClick,
+            highlightKeywords,
+            onChannelClick,
+          )}
         </Tag>
       );
     }
@@ -254,6 +325,7 @@ function renderBlock(
                 `${keyPrefix}-li-${idx}`,
                 onMentionClick,
                 highlightKeywords,
+                onChannelClick,
               )}
             </li>
           ))}
@@ -273,6 +345,7 @@ function renderBlock(
                 `${keyPrefix}-li-${idx}`,
                 onMentionClick,
                 highlightKeywords,
+                onChannelClick,
               )}
             </li>
           ))}
@@ -293,6 +366,7 @@ function renderBlock(
               `${keyPrefix}-bq-${idx}`,
               onMentionClick,
               highlightKeywords,
+              onChannelClick,
             ),
           )}
         </blockquote>
@@ -303,11 +377,16 @@ function renderBlock(
 export function FormattedBody({
   body,
   mentionTargets,
+  channelLinks,
   currentUserId,
   onMentionClick,
+  onChannelClick,
   highlightKeywords,
 }: FormattedBodyProps) {
-  const blocks = useMemo(() => parseMarkdownLite(body, { mentionTargets }), [body, mentionTargets]);
+  const blocks = useMemo(
+    () => parseMarkdownLite(body, { mentionTargets, channelLinks }),
+    [body, mentionTargets, channelLinks],
+  );
 
   if (blocks.length === 0) {
     return null;
@@ -316,7 +395,14 @@ export function FormattedBody({
   return (
     <div className="space-y-1">
       {blocks.map((block, idx) =>
-        renderBlock(block, currentUserId, `blk-${idx}`, onMentionClick, highlightKeywords),
+        renderBlock(
+          block,
+          currentUserId,
+          `blk-${idx}`,
+          onMentionClick,
+          highlightKeywords,
+          onChannelClick,
+        ),
       )}
     </div>
   );

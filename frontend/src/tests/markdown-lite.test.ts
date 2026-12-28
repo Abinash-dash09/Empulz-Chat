@@ -1,5 +1,5 @@
 import React from "react";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { parseMarkdownLite, toSafeHttpUrl } from "../lib/markdown-lite";
 import { FormattedBody } from "../components/messages/formatted-body";
@@ -80,27 +80,50 @@ describe("markdown-lite AST parser and renderer", () => {
     expect(container.textContent).toContain("data:text/html");
   });
 
-  it("parses @channel, @here, and @everyone broadcast mentions while ignoring email/code tokens", () => {
+  it("treats @channel and @everyone as plain text while parsing @here and ignoring email/code tokens", () => {
     const body =
-      "Heads up @channel and @here and @everyone! Ignore `inside @channel` and mail@channel.com";
+      "Heads up @channel and @here and @everyone! Ignore `inside @here` and mail@here.com";
     const ast = parseMarkdownLite(body);
     const para = ast[0];
     expect(para?.type).toBe("paragraph");
     if (para?.type === "paragraph") {
       const broadcasts = para.inlines.filter((n) => n.type === "broadcast_mention");
-      expect(broadcasts).toEqual([
-        { type: "broadcast_mention", handle: "channel" },
-        { type: "broadcast_mention", handle: "here" },
-        { type: "broadcast_mention", handle: "everyone" },
-      ]);
+      expect(broadcasts).toEqual([{ type: "broadcast_mention", handle: "here" }]);
     }
 
     const { container } = render(React.createElement(FormattedBody, { body }));
     const pills = container.querySelectorAll('[data-testid="broadcast-mention-pill"]');
-    expect(pills).toHaveLength(3);
-    expect(pills[0]?.textContent).toBe("@channel");
-    expect(pills[1]?.textContent).toBe("@here");
-    expect(pills[2]?.textContent).toBe("@everyone");
+    expect(pills).toHaveLength(1);
+    expect(pills[0]?.textContent).toBe("@here");
+    expect(container.textContent).toContain("@channel");
+    expect(container.textContent).toContain("@everyone");
+  });
+
+  it("renders <#channelId> as clickable #name when accessible and non-clickable #private-channel otherwise", () => {
+    const chPublic = "01936b8e-7c00-7000-8000-000000000020";
+    const chSecret = "01936b8e-7c00-7000-8000-000000000099";
+    const body = `Check <#${chPublic}> and <#${chSecret}> please`;
+    const onChannelClick = vi.fn();
+
+    const { container } = render(
+      React.createElement(FormattedBody, {
+        body,
+        channelLinks: [
+          { id: chPublic, name: "engineering", accessible: true },
+          { id: chSecret, name: null, accessible: false },
+        ],
+        onChannelClick,
+      }),
+    );
+
+    const openPill = container.querySelector('[data-testid="channel-link-pill"]');
+    const privatePill = container.querySelector('[data-testid="channel-link-private"]');
+    expect(openPill?.tagName).toBe("BUTTON");
+    expect(openPill?.textContent).toBe("#engineering");
+    expect(privatePill?.tagName).toBe("SPAN");
+    expect(privatePill?.textContent).toBe("#private-channel");
+    (openPill as HTMLButtonElement).click();
+    expect(onChannelClick).toHaveBeenCalledWith(chPublic);
   });
 
   it("renders bullet lists, ordered lists, headings, and underline formatting", () => {

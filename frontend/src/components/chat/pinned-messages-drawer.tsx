@@ -206,6 +206,8 @@ export function PinnedMessagesDrawer({
                     body={msg.body ?? ""}
                     mentionTargets={mentionTargets}
                     currentUserId={currentUserId}
+                    channelLinks={msg.channelLinks}
+                    onChannelClick={(cid) => window.location.assign(`/w/${workspaceId}/c/${cid}`)}
                   />
                 </div>
               )}

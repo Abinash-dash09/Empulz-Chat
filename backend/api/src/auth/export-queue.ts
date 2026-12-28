@@ -1,6 +1,11 @@
 import { Queue, type JobsOptions } from "bullmq";
 import { DATA_EXPORT_QUEUE_NAME, type DataExportJobPayload } from "@empulz/shared";
-import { createBullMqValkeyClient } from "../realtime/valkey.js";
+import {
+  attachQueueErrorHandler,
+  closeBullMqResources,
+  createBullMqValkeyClient,
+  runBullMqOp,
+} from "../realtime/valkey.js";
 
 export const DEFAULT_DATA_EXPORT_JOB_OPTIONS: JobsOptions = {
   attempts: 3,
@@ -27,16 +32,18 @@ export function createBullMqDataExportDispatcher(valkeyUrl: string): DataExportD
     connection,
     defaultJobOptions: DEFAULT_DATA_EXPORT_JOB_OPTIONS,
   });
+  attachQueueErrorHandler(queue);
 
   return {
     async enqueue(payload: DataExportJobPayload): Promise<void> {
-      await queue.add("account-data-export", payload, {
-        jobId: `data-export:${payload.jobId}`,
-      });
+      await runBullMqOp(connection, "data-export enqueue", () =>
+        queue.add("account-data-export", payload, {
+          jobId: `data-export-${payload.jobId}`,
+        }),
+      );
     },
     async close(): Promise<void> {
-      await queue.close();
-      await connection.quit();
+      await closeBullMqResources([queue], connection);
     },
   };
 }

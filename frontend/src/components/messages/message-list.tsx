@@ -7,7 +7,12 @@ import React, {
   type ReactNode,
 } from "react";
 import { observeElementRect, useVirtualizer } from "@tanstack/react-virtual";
-import { hasRole, MAX_MESSAGE_BODY_LENGTH, type WorkspaceRole } from "@empulz/shared";
+import {
+  formatChannelLinksInText,
+  hasRole,
+  MAX_MESSAGE_BODY_LENGTH,
+  type WorkspaceRole,
+} from "@empulz/shared";
 import {
   AlertCircle,
   ArrowDown,
@@ -608,7 +613,9 @@ export function MessageList({
   const copyMessage = async (msg: CachedMessage) => {
     const { showToast } = useUiStore.getState();
     try {
-      await navigator.clipboard.writeText(msg.body ?? "");
+      await navigator.clipboard.writeText(
+        formatChannelLinksInText(msg.body ?? "", msg.channelLinks),
+      );
       showToast("Message copied");
     } catch {
       showToast("Could not copy the message", "error");
@@ -1087,6 +1094,12 @@ export function MessageList({
                                   mentionTargets={mentionTargets}
                                   currentUserId={currentUserId}
                                   onMentionClick={(uid) => setMentionProfileUserId(uid)}
+                                  channelLinks={msg.channelLinks}
+                                  onChannelClick={(cid) => {
+                                    if (workspaceId) {
+                                      window.location.assign(`/w/${workspaceId}/c/${cid}`);
+                                    }
+                                  }}
                                   highlightKeywords={highlightKeywords}
                                 />
                               )}
@@ -1128,7 +1141,10 @@ export function MessageList({
                                     </span>
                                   </button>
                                   <p className="text-[12.5px] text-[var(--text-secondary)] whitespace-pre-wrap break-words">
-                                    {msg.forwardedFrom.originalSnippet}
+                                    {formatChannelLinksInText(
+                                      msg.forwardedFrom.originalSnippet,
+                                      msg.channelLinks,
+                                    )}
                                   </p>
                                 </div>
                               )}

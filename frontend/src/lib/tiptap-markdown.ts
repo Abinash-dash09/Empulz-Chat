@@ -5,8 +5,11 @@ function serializeInlineMarks(node: JSONContent): string {
     return "\n";
   }
   if (node.type === "mention") {
-    const label =
-      (node.attrs?.label as string | undefined) ?? (node.attrs?.id as string | undefined) ?? "";
+    const id = typeof node.attrs?.id === "string" ? node.attrs.id : "";
+    if (id.startsWith("channel:")) {
+      return `<#${id.slice("channel:".length)}>`;
+    }
+    const label = (node.attrs?.label as string | undefined) ?? id;
     return `@${label}`;
   }
   if (node.type !== "text") {
@@ -82,10 +85,14 @@ export function serializeTipTapToMarkdown(doc: JSONContent | null | undefined): 
   return doc.content.map(serializeBlock).join("\n");
 }
 
-function parseInlineMarkdown(text: string): JSONContent[] {
+function parseInlineMarkdown(
+  text: string,
+  resolveChannelName?: (channelId: string) => string | null | undefined,
+): JSONContent[] {
   if (!text) return [];
   const nodes: JSONContent[] = [];
-  const pattern = /(\*\*[^*]+\*\*|\*[^*]+\*|<u>[^<]+<\/u>|~[^~]+~|`[^`]+`)/g;
+  const pattern =
+    /(<#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>|\*\*[^*]+\*\*|\*[^*]+\*|<u>[^<]+<\/u>|~[^~]+~|`[^`]+`)/gi;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -94,7 +101,17 @@ function parseInlineMarkdown(text: string): JSONContent[] {
       nodes.push({ type: "text", text: text.slice(lastIndex, match.index) });
     }
     const token = match[0];
-    if (token.startsWith("**") && token.endsWith("**")) {
+    if (token.startsWith("<#") && token.endsWith(">")) {
+      const channelId = match[2]!;
+      const resolvedName = resolveChannelName?.(channelId);
+      nodes.push({
+        type: "mention",
+        attrs: {
+          id: `channel:${channelId}`,
+          label: resolvedName ? `#${resolvedName}` : "#private-channel",
+        },
+      });
+    } else if (token.startsWith("**") && token.endsWith("**")) {
       nodes.push({ type: "text", text: token.slice(2, -2), marks: [{ type: "bold" }] });
     } else if (token.startsWith("*") && token.endsWith("*")) {
       nodes.push({ type: "text", text: token.slice(1, -1), marks: [{ type: "italic" }] });
@@ -114,7 +131,10 @@ function parseInlineMarkdown(text: string): JSONContent[] {
   return nodes;
 }
 
-export function parseMarkdownToTipTapContent(markdown: string): JSONContent {
+export function parseMarkdownToTipTapContent(
+  markdown: string,
+  resolveChannelName?: (channelId: string) => string | null | undefined,
+): JSONContent {
   if (!markdown) {
     return { type: "doc", content: [{ type: "paragraph" }] };
   }
@@ -151,7 +171,7 @@ export function parseMarkdownToTipTapContent(markdown: string): JSONContent {
       blocks.push({
         type: "heading",
         attrs: { level },
-        content: parseInlineMarkdown(body),
+        content: parseInlineMarkdown(body, resolveChannelName),
       });
       i += 1;
       continue;
@@ -160,7 +180,9 @@ export function parseMarkdownToTipTapContent(markdown: string): JSONContent {
     if (line.startsWith("> ")) {
       blocks.push({
         type: "blockquote",
-        content: [{ type: "paragraph", content: parseInlineMarkdown(line.slice(2)) }],
+        content: [
+          { type: "paragraph", content: parseInlineMarkdown(line.slice(2), resolveChannelName) },
+        ],
       });
       i += 1;
       continue;
@@ -171,7 +193,12 @@ export function parseMarkdownToTipTapContent(markdown: string): JSONContent {
       while (i < lines.length && lines[i]!.startsWith("- ")) {
         items.push({
           type: "listItem",
-          content: [{ type: "paragraph", content: parseInlineMarkdown(lines[i]!.slice(2)) }],
+          content: [
+            {
+              type: "paragraph",
+              content: parseInlineMarkdown(lines[i]!.slice(2), resolveChannelName),
+            },
+          ],
         });
         i += 1;
       }
@@ -187,7 +214,7 @@ export function parseMarkdownToTipTapContent(markdown: string): JSONContent {
           content: [
             {
               type: "paragraph",
-              content: parseInlineMarkdown(lines[i]!.replace(/^\d+\.\s/, "")),
+              content: parseInlineMarkdown(lines[i]!.replace(/^\d+\.\s/, ""), resolveChannelName),
             },
           ],
         });
@@ -197,7 +224,7 @@ export function parseMarkdownToTipTapContent(markdown: string): JSONContent {
       continue;
     }
 
-    const inlineNodes = parseInlineMarkdown(line);
+    const inlineNodes = parseInlineMarkdown(line, resolveChannelName);
     blocks.push({
       type: "paragraph",
       ...(inlineNodes.length > 0 ? { content: inlineNodes } : {}),

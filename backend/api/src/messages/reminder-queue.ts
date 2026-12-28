@@ -1,6 +1,11 @@
 import { Queue, type JobsOptions } from "bullmq";
 import { MESSAGE_REMINDER_QUEUE_NAME, type MessageReminderJobPayload } from "@empulz/shared";
-import { createBullMqValkeyClient } from "../realtime/valkey.js";
+import {
+  attachQueueErrorHandler,
+  closeBullMqResources,
+  createBullMqValkeyClient,
+  runBullMqOp,
+} from "../realtime/valkey.js";
 
 export const DEFAULT_REMINDER_JOB_OPTIONS: JobsOptions = {
   attempts: 3,
@@ -28,25 +33,29 @@ export function createBullMqReminderDispatcher(valkeyUrl: string): ReminderDispa
     connection,
     defaultJobOptions: DEFAULT_REMINDER_JOB_OPTIONS,
   });
+  attachQueueErrorHandler(queue);
 
   return {
     async enqueueDelayed(payload: MessageReminderJobPayload, delayMs: number): Promise<string> {
-      const jobId = `reminder:${payload.reminderId}`;
-      const job = await queue.add("message-reminder", payload, {
-        jobId,
-        delay: Math.max(0, delayMs),
-      });
+      const jobId = `reminder-${payload.reminderId}`;
+      const job = await runBullMqOp(connection, "reminder enqueueDelayed", () =>
+        queue.add("message-reminder", payload, {
+          jobId,
+          delay: Math.max(0, delayMs),
+        }),
+      );
       return job.id ?? jobId;
     },
     async cancelJob(jobId: string): Promise<void> {
-      const job = await queue.getJob(jobId);
-      if (job) {
-        await job.remove();
-      }
+      await runBullMqOp(connection, "reminder cancelJob", async () => {
+        const job = await queue.getJob(jobId);
+        if (job) {
+          await job.remove();
+        }
+      });
     },
     async close(): Promise<void> {
-      await queue.close();
-      await connection.quit();
+      await closeBullMqResources([queue], connection);
     },
   };
 }

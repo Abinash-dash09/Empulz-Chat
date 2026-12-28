@@ -113,6 +113,10 @@ export function createWsGatewayController(
   if (typeof possibleRedis.duplicate === "function") {
     subscriber = possibleRedis.duplicate();
 
+    subscriber.on("error", (err) => {
+      app.log.warn({ err }, "WS Valkey subscriber connection error");
+    });
+
     subscriber.on("ready", () => {
       void subscribeAll().catch((err) => {
         app.log.error({ err }, "Failed subscribing WS Valkey subscriber on ready");

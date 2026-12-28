@@ -1,6 +1,19 @@
 import { z } from "zod";
 
 export const PUSH_DELIVERY_QUEUE_NAME = "push_notifications";
+export const NOTIFICATION_EMAIL_QUEUE_NAME = "notification_emails";
+
+export const notificationEmailJobSchema = z.object({
+  workspaceId: z.string().uuid(),
+  channelId: z.string().uuid(),
+  messageId: z.string().uuid(),
+  authorId: z.string().uuid(),
+  mentionedUserIds: z.array(z.string().uuid()).default([]),
+  hasHere: z.boolean().default(false),
+  isAnnouncementPost: z.boolean().default(false),
+});
+
+export type NotificationEmailJobPayload = z.infer<typeof notificationEmailJobSchema>;
 export const PUSH_ONLINE_DELAY_MS = 45_000 as const;
 
 // Valid P-256 ECDSA VAPID keypair used strictly in development and automated test environments.

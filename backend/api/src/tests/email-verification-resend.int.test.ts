@@ -237,6 +237,7 @@ describe("Email verification, Resend behavior, and gating integration tests", ()
       const resendFail = await app.inject({
         method: "POST",
         url: "/api/v1/auth/verify-email/request",
+        remoteAddress: "10.0.0.3",
         headers: { authorization: `Bearer ${accessToken}`, origin: baseConfig.WEB_ORIGIN },
         payload: {},
       });
@@ -246,6 +247,7 @@ describe("Email verification, Resend behavior, and gating integration tests", ()
       const resendOk = await app.inject({
         method: "POST",
         url: "/api/v1/auth/verify-email/request",
+        remoteAddress: "10.0.0.4",
         headers: { authorization: `Bearer ${accessToken}`, origin: baseConfig.WEB_ORIGIN },
         payload: {},
       });

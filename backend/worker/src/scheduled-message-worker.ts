@@ -3,7 +3,7 @@ import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { SCHEDULED_MESSAGE_QUEUE_NAME, type ScheduledMessageJobPayload } from "@empulz/shared";
 import { processScheduledMessageJob } from "@empulz/api/integrations";
-import { BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
+import { attachWorkerErrorHandler, BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
 import type { WorkerLogger } from "./worker.js";
 
 export interface CreateScheduledMessageWorkerOptions {
@@ -30,6 +30,8 @@ export function createScheduledMessageWorker(
       autorun: options.autorun ?? true,
     },
   );
+
+  attachWorkerErrorHandler(worker, SCHEDULED_MESSAGE_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error(

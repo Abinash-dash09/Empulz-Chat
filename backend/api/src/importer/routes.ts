@@ -9,7 +9,12 @@ import type { AppDependencies } from "../app.js";
 import { createRequireAuth } from "../auth/middleware.js";
 import { createRequireWorkspaceMember, requireRole } from "../authz/index.js";
 import { openApiDoc, workspaceIdParamSchema } from "../openapi.js";
-import { createBullMqValkeyClient } from "../realtime/valkey.js";
+import {
+  attachQueueErrorHandler,
+  closeBullMqResources,
+  createBullMqValkeyClient,
+  runBullMqOp,
+} from "../realtime/valkey.js";
 import { withTenantContext } from "../security/rls-context.js";
 import { createSafeStorageKey, createStorageService } from "../storage/storage-service.js";
 import { IMPORTER_QUEUE_NAME, jobRowToDto, type ImportJobRow } from "./import-service.js";
@@ -58,17 +63,21 @@ export const importerRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asy
           removeOnFail: 50,
         },
       });
+      attachQueueErrorHandler(importQueue);
     }
     return importQueue;
   }
 
   fastify.addHook("onClose", async () => {
-    if (importQueue) {
-      await importQueue.close();
+    if (importQueue && queueConn) {
+      await closeBullMqResources([importQueue], queueConn);
       importQueue = null;
-    }
-    if (queueConn) {
-      await queueConn.quit();
+      queueConn = null;
+    } else if (importQueue) {
+      await importQueue.close().catch(() => {});
+      importQueue = null;
+    } else if (queueConn) {
+      queueConn.disconnect();
       queueConn = null;
     }
   });
@@ -173,15 +182,16 @@ export const importerRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asy
         },
       );
 
-      await valkey.set(`importer:job_ws:${jobRow.id}`, workspaceId, "EX", 86_400);
-
       try {
+        await valkey.set(`importer:job_ws:${jobRow.id}`, workspaceId, "EX", 86_400);
         const queue = getImportQueue();
-        if (queue) {
-          await queue.add(
-            IMPORTER_QUEUE_NAME,
-            { jobId: jobRow.id, workspaceId },
-            { jobId: `ws-import-${jobRow.id}` },
+        if (queue && queueConn) {
+          await runBullMqOp(queueConn, "importer enqueue", () =>
+            queue.add(
+              IMPORTER_QUEUE_NAME,
+              { jobId: jobRow.id, workspaceId },
+              { jobId: `ws-import-${jobRow.id}` },
+            ),
           );
         }
       } catch (err) {

@@ -1,6 +1,11 @@
 import { Queue, type JobsOptions } from "bullmq";
 import { PUSH_DELIVERY_QUEUE_NAME, type PushNotificationJobPayload } from "@empulz/shared";
-import { createBullMqValkeyClient } from "../realtime/valkey.js";
+import {
+  attachQueueErrorHandler,
+  closeBullMqResources,
+  createBullMqValkeyClient,
+  runBullMqOp,
+} from "../realtime/valkey.js";
 
 export const DEFAULT_PUSH_JOB_OPTIONS: JobsOptions = {
   attempts: 3,
@@ -32,20 +37,22 @@ export function createBullMqPushDispatcher(valkeyUrl: string): PushDispatcher {
     connection,
     defaultJobOptions: DEFAULT_PUSH_JOB_OPTIONS,
   });
+  attachQueueErrorHandler(queue);
 
   return {
     async enqueue(
       payload: PushNotificationJobPayload,
       options?: PushEnqueueOptions,
     ): Promise<void> {
-      await queue.add(payload.type, payload, {
-        ...(options?.delayMs && options.delayMs > 0 ? { delay: options.delayMs } : {}),
-        ...(options?.jobId ? { jobId: options.jobId } : {}),
-      });
+      await runBullMqOp(connection, "push enqueue", () =>
+        queue.add(payload.type, payload, {
+          ...(options?.delayMs && options.delayMs > 0 ? { delay: options.delayMs } : {}),
+          ...(options?.jobId ? { jobId: options.jobId } : {}),
+        }),
+      );
     },
     async close(): Promise<void> {
-      await queue.close();
-      await connection.quit();
+      await closeBullMqResources([queue], connection);
     },
   };
 }

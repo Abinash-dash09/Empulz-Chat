@@ -232,7 +232,7 @@ describe("User Mentions & Broadcast Mentions Integration Tests (Phase 3.3)", () 
     expect(counts.get(charlie.userId)).toBe(0);
   });
 
-  it("increments unread_mention_count (+1 max per member) on @channel and broadcasts specialMentions + parsedMentions via WS", async () => {
+  it("treats @channel and @everyone as plain text (no unread_mention_count, no broadcast specialMentions) while keeping direct @mentions", async () => {
     const { alice, bob, charlie, workspaceId, channelId } = await setupWorkspaceAndChannel();
 
     const ticketRes = await app.inject({
@@ -248,24 +248,23 @@ describe("User Mentions & Broadcast Mentions Integration Tests (Phase 3.3)", () 
       wsClient.sendJson({ v: 1, type: "subscribe", workspaceId });
       await wsClient.waitForMessage((m) => m.type === "subscribed");
 
-      // Post combining @Bob Builder + @channel: Bob should only get +1 (deduplicated)
+      // Post combining @Bob Builder + @channel + @everyone: only Bob gets +1 from direct mention
       const res = await app.inject({
         method: "POST",
         url: `/api/v1/workspaces/${workspaceId}/channels/${channelId}/messages`,
         headers: authed(alice.token, true),
         payload: {
           clientMsgId: crypto.randomUUID(),
-          body: "Heads up @channel — @Bob Builder is shipping v2",
+          body: "Heads up @channel @everyone — @Bob Builder is shipping v2",
           mentions: [bob.userId],
         },
       });
       expect(res.statusCode).toBe(201);
       const created = res.json().message as Record<string, unknown>;
       expect(created.mentions).toEqual([bob.userId]);
-      expect(created.specialMentions).toEqual(["channel"]);
+      expect(created.specialMentions).toEqual([]);
       expect(created.parsedMentions).toEqual([
         { type: "user", id: bob.userId, name: "Bob Builder" },
-        { type: "broadcast", handle: "channel" },
       ]);
 
       const wsEvt = await wsClient.waitForMessage(
@@ -274,17 +273,14 @@ describe("User Mentions & Broadcast Mentions Integration Tests (Phase 3.3)", () 
       expect(wsEvt.data).toMatchObject({
         id: created.id,
         mentions: [bob.userId],
-        specialMentions: ["channel"],
-        parsedMentions: [
-          { type: "user", id: bob.userId, name: "Bob Builder" },
-          { type: "broadcast", handle: "channel" },
-        ],
+        specialMentions: [],
+        parsedMentions: [{ type: "user", id: bob.userId, name: "Bob Builder" }],
       });
 
       const counts = await getMentionCounts(channelId);
       expect(counts.get(alice.userId)).toBe(0);
       expect(counts.get(bob.userId)).toBe(1);
-      expect(counts.get(charlie.userId)).toBe(1);
+      expect(counts.get(charlie.userId)).toBe(0);
     } finally {
       wsClient.close();
     }
@@ -345,5 +341,113 @@ describe("User Mentions & Broadcast Mentions Integration Tests (Phase 3.3)", () 
     );
     expect(listedMsg?.specialMentions).toEqual(["here"]);
     expect(listedMsg?.parsedMentions).toEqual([{ type: "broadcast", handle: "here" }]);
+  });
+
+  it("resolves <#channelId> links per viewer, hides private channel names from non-members, updates on rename, and adds zero unread mentions", async () => {
+    const { alice, bob, charlie, workspaceId, channelId } = await setupWorkspaceAndChannel();
+
+    // Create an extra public channel and a private channel (Bob & Charlie are NOT members of privateCh)
+    const pubRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels`,
+      headers: authed(alice.token, true),
+      payload: { name: "announcements", type: "public" },
+    });
+    expect(pubRes.statusCode).toBe(201);
+    const pubChId = pubRes.json().channel.id as string;
+
+    const privRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels`,
+      headers: authed(alice.token, true),
+      payload: { name: "secret-ops", type: "private" },
+    });
+    expect(privRes.statusCode).toBe(201);
+    const privChId = privRes.json().channel.id as string;
+
+    const missingChId = crypto.randomUUID();
+    const postRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${channelId}/messages`,
+      headers: authed(alice.token, true),
+      payload: {
+        clientMsgId: crypto.randomUUID(),
+        body: `See <#${pubChId}> and <#${privChId}> and <#${missingChId}>`,
+      },
+    });
+    expect(postRes.statusCode).toBe(201);
+    const msgId = postRes.json().message.id as string;
+
+    // Channel links must not increment unread_mention_count
+    const counts = await getMentionCounts(channelId);
+    expect(counts.get(alice.userId)).toBe(0);
+    expect(counts.get(bob.userId)).toBe(0);
+    expect(counts.get(charlie.userId)).toBe(0);
+
+    // Alice (member of private channel) sees real names for both public and private
+    const aliceList = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${channelId}/messages`,
+      headers: authed(alice.token),
+    });
+    expect(aliceList.statusCode).toBe(200);
+    const aliceMsg = (aliceList.json().messages as Array<Record<string, unknown>>).find(
+      (m) => m.id === msgId,
+    );
+    expect(aliceMsg?.channelLinks).toEqual([
+      { id: pubChId, name: "announcements", accessible: true },
+      { id: privChId, name: "secret-ops", accessible: true },
+      { id: missingChId, name: null, accessible: false },
+    ]);
+
+    // Charlie (NOT a member of private channel) NEVER receives "secret-ops"
+    const charlieList = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${channelId}/messages`,
+      headers: authed(charlie.token),
+    });
+    expect(charlieList.statusCode).toBe(200);
+    const charlieListText = charlieList.body;
+    expect(charlieListText).not.toContain("secret-ops");
+    const charlieMsg = (charlieList.json().messages as Array<Record<string, unknown>>).find(
+      (m) => m.id === msgId,
+    );
+    expect(charlieMsg?.channelLinks).toEqual([
+      { id: pubChId, name: "announcements", accessible: true },
+      { id: privChId, name: null, accessible: false },
+      { id: missingChId, name: null, accessible: false },
+    ]);
+
+    // Also verify Search does not leak private channel name to Charlie
+    const searchRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/messages/search?q=See`,
+      headers: authed(charlie.token),
+    });
+    expect(searchRes.statusCode).toBe(200);
+    expect(searchRes.body).not.toContain("secret-ops");
+
+    // Rename public channel -> subsequent reads immediately reflect the new name
+    const renameRes = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${pubChId}`,
+      headers: authed(alice.token, true),
+      payload: { name: "company-news" },
+    });
+    expect(renameRes.statusCode).toBe(200);
+
+    const afterRename = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${channelId}/messages`,
+      headers: authed(charlie.token),
+    });
+    const renamedMsg = (afterRename.json().messages as Array<Record<string, unknown>>).find(
+      (m) => m.id === msgId,
+    );
+    expect(renamedMsg?.channelLinks).toEqual([
+      { id: pubChId, name: "company-news", accessible: true },
+      { id: privChId, name: null, accessible: false },
+      { id: missingChId, name: null, accessible: false },
+    ]);
   });
 });

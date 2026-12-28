@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { channelLinkDtoSchema } from "./schemas.js";
 
 export const MESSAGE_REMINDER_QUEUE_NAME = "message-reminder-delivery" as const;
 
@@ -60,6 +61,7 @@ export const savedMessageDtoSchema = z.object({
     channelName: z.string().nullable(),
     channelType: z.enum(["public", "private", "dm"]),
     body: z.string().nullable(),
+    channelLinks: z.array(channelLinkDtoSchema).optional(),
     createdAt: z.string(),
     author: z.object({
       id: z.string().uuid(),

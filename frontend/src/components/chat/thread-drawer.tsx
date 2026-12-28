@@ -385,6 +385,10 @@ export function ThreadDrawer({
                               body={text}
                               mentionTargets={mentionTargets}
                               currentUserId={currentUserId}
+                              channelLinks={parentMessage.channelLinks}
+                              onChannelClick={(cid) =>
+                                window.location.assign(`/w/${workspaceId}/c/${cid}`)
+                              }
                             />
                           )}
                           {gifUrl && (
@@ -489,6 +493,10 @@ export function ThreadDrawer({
                                     body={text}
                                     mentionTargets={mentionTargets}
                                     currentUserId={currentUserId}
+                                    channelLinks={reply.channelLinks}
+                                    onChannelClick={(cid) =>
+                                      window.location.assign(`/w/${workspaceId}/c/${cid}`)
+                                    }
                                   />
                                 )}
                                 {gifUrl && (

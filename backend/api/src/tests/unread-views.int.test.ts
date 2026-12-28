@@ -208,7 +208,7 @@ describe("Unread Views, Mentions & Reactions, and Mark as Unread Integration Tes
     });
     const m3Id = (m3Res.json() as { message: { id: string } }).message.id;
 
-    // Bob posts in #ch-2 and Alice reacts 👍 to it; then Alice broadcasts @channel in #ch-2
+    // Bob posts in #ch-2 and Alice reacts 👍 to it; then Alice broadcasts @here in #ch-2 (and @channel which is plain text)
     const bobMsgRes = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${wsA}/channels/${ch2}/messages`,
@@ -230,7 +230,10 @@ describe("Unread Views, Mentions & Reactions, and Mark as Unread Integration Tes
       url: `/api/v1/workspaces/${wsA}/channels/${ch2}/messages`,
       remoteAddress: nextIp(),
       headers: authedHeaders(alice.token),
-      payload: { clientMsgId: crypto.randomUUID(), body: "Heads up @channel deploy starting" },
+      payload: {
+        clientMsgId: crypto.randomUUID(),
+        body: "Heads up @here deploy starting (@channel)",
+      },
     });
 
     // 1. Unreads list (paginated limit=1) for Bob: shows ch-2 and ch-1 with counts & excerpts, never #secret-room
@@ -275,7 +278,7 @@ describe("Unread Views, Mentions & Reactions, and Mark as Unread Integration Tes
     expect(ch1Unread.unreadCount).toBe(3);
     expect(ch1Unread.latestExcerpt).toContain("Role ping @OnCall");
 
-    // 2. Mentions & Reactions list for Bob (direct @Bob, @OnCall role, @channel, and Alice's 👍 reaction)
+    // 2. Mentions & Reactions list for Bob (direct @Bob, @OnCall role, @here, and Alice's 👍 reaction)
     const mrPage1Res = await app.inject({
       method: "GET",
       url: `/api/v1/workspaces/${wsA}/mentions-reactions?limit=2`,
@@ -306,7 +309,7 @@ describe("Unread Views, Mentions & Reactions, and Mark as Unread Integration Tes
     expect(allMr.some((i) => i.kind === "reaction" && i.emoji === "👍")).toBe(true);
     expect(allMr.some((i) => i.kind === "mention" && i.excerpt.includes("@Bob Member"))).toBe(true);
     expect(allMr.some((i) => i.kind === "mention" && i.excerpt.includes("@OnCall"))).toBe(true);
-    expect(allMr.some((i) => i.kind === "mention" && i.excerpt.includes("@channel"))).toBe(true);
+    expect(allMr.some((i) => i.kind === "mention" && i.excerpt.includes("@here"))).toBe(true);
 
     // 3. Mark #ch-1 read up to m3, then mark-as-unread at m2 -> rewinds lastReadMessageId to m1
     const readRes = await app.inject({

@@ -1,6 +1,11 @@
 import { Queue, type JobsOptions } from "bullmq";
 import { WORKSPACE_EXPORT_QUEUE_NAME, type WorkspaceExportJobPayload } from "@empulz/shared";
-import { createBullMqValkeyClient } from "../realtime/valkey.js";
+import {
+  attachQueueErrorHandler,
+  closeBullMqResources,
+  createBullMqValkeyClient,
+  runBullMqOp,
+} from "../realtime/valkey.js";
 
 export const DEFAULT_WORKSPACE_EXPORT_JOB_OPTIONS: JobsOptions = {
   attempts: 2,
@@ -26,16 +31,18 @@ export function createBullMqWorkspaceExportDispatcher(
     connection,
     defaultJobOptions: DEFAULT_WORKSPACE_EXPORT_JOB_OPTIONS,
   });
+  attachQueueErrorHandler(queue);
 
   return {
     async enqueue(payload: WorkspaceExportJobPayload): Promise<void> {
-      await queue.add(WORKSPACE_EXPORT_QUEUE_NAME, payload, {
-        jobId: `ws-export-${payload.exportId}`,
-      });
+      await runBullMqOp(connection, "workspace-export enqueue", () =>
+        queue.add(WORKSPACE_EXPORT_QUEUE_NAME, payload, {
+          jobId: `ws-export-${payload.exportId}`,
+        }),
+      );
     },
     async close(): Promise<void> {
-      await queue.close();
-      await connection.quit();
+      await closeBullMqResources([queue], connection);
     },
   };
 }
