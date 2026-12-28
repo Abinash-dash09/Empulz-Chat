@@ -33,6 +33,9 @@ import { CatchMeUpModal } from "../ai/catch-me-up-modal";
 import { TodaySummaryCard } from "./today-summary-card";
 import { useHiddenMessagesStore } from "../../stores/hidden-messages";
 import { signOut } from "../../lib/sign-out";
+import { FileDropOverlay } from "../ui/file-drop-overlay";
+import { useFileDropZone } from "../../lib/file-drop";
+import type { MessageComposerHandle } from "../messages/message-composer";
 import { getAvatarTone } from "../../lib/avatar-colors";
 // import { PinnedMeetingDrawer } from "./pinned-meeting-drawer";
 import { MeetingBanner } from "../../features/meetings/MeetingBanner";
@@ -803,11 +806,40 @@ export function ChannelArea({
     navigate("/login");
   };
 
+  const mainComposerRef = useRef<MessageComposerHandle | null>(null);
+  const currentMemberTimeout =
+    membersQuery.data?.find((m) => m.id === currentUserId)?.timeoutUntil ?? null;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!currentMemberTimeout) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [currentMemberTimeout]);
+  const isTimedOut = Boolean(
+    currentMemberTimeout && new Date(currentMemberTimeout).getTime() > nowMs,
+  );
+  const canDropFiles =
+    !isVirtualMeetingChannel &&
+    !isRestrictedMeetingRoute &&
+    Boolean(workspaceId) &&
+    channel.isMember &&
+    !isArchived &&
+    !(Boolean(!isDm && channel.isFrozen) && !isAdminOrOwner) &&
+    !(Boolean(!isDm && channel.isAnnouncement) && !isAdminOrOwner) &&
+    !isTimedOut;
+  const { isDragOver: isChannelDragOver, dragProps: channelDragProps } = useFileDropZone({
+    enabled: canDropFiles,
+    onFiles: (files) => mainComposerRef.current?.addFiles(files),
+    onFolderRejected: () => mainComposerRef.current?.showNotice("Folders can't be attached"),
+  });
+
   return (
     <main
       id="main-content"
+      {...channelDragProps}
       className="flex-1 min-w-0 lg:min-w-[480px] h-full flex flex-col relative"
     >
+      <FileDropOverlay visible={isChannelDragOver} />
       {isRestrictedMeetingRoute ? (
         <div className="flex-1 flex flex-col items-center justify-center p-6">
           <div className="restricted-state">
@@ -1425,6 +1457,8 @@ export function ChannelArea({
               {/* Message Composer */}
               <MessageComposer
                 key={`composer-${channel.id}`}
+                composerHandleRef={mainComposerRef}
+                enableGlobalPaste={true}
                 workspaceId={workspaceId}
                 channelId={channel.id}
                 channelName={displayName}
