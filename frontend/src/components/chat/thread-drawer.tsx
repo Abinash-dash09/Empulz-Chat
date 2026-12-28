@@ -7,6 +7,7 @@ import { ApiError } from "../../lib/api-client";
 import type { MentionTarget } from "../../lib/markdown-lite";
 import {
   addOptimisticMessage,
+  applyOwnThreadReplyToChannelCache,
   discardOptimisticMessage,
   markOptimisticFailed,
   messageKeys,
@@ -22,6 +23,8 @@ import { getAvatarTone } from "../../lib/avatar-colors";
 import type { ChannelDto, WorkspaceMemberDto } from "../../lib/workspace-api";
 import { useAuthStore } from "../../stores/auth";
 import { FormattedBody } from "../messages/formatted-body";
+import { MessageAttachments } from "../messages/message-attachments";
+import { splitTextAndGif } from "../../lib/gif-message";
 import { AvatarContent } from "../ui/avatar-content";
 import { formatShortTime } from "../messages/message-list";
 import { MessageComposer, type MessageComposerHandle } from "../messages/message-composer";
@@ -175,17 +178,20 @@ export function ThreadDrawer({
         attachmentIds,
       });
 
+      let alreadyConfirmedInThread = false;
+      let confirmedThreadCount = 1;
       queryClient.setQueryData<ThreadCache>(cacheKey, (prev) => {
         if (!prev) return prev;
+        alreadyConfirmedInThread = prev.replies.some(
+          (r) => !r.optimisticStatus && (r.id === serverReply.id || r.clientMsgId === clientMsgId),
+        );
         const resolved = resolveOptimisticMessage(
           { messages: prev.replies, hasMore: Boolean(prev.nextCursor) },
           clientMsgId,
           serverReply,
         );
-        const replyCount = Math.max(
-          prev.parentMessage.replyCount ?? 0,
-          resolved.messages.filter((m) => !m.optimisticStatus).length,
-        );
+        confirmedThreadCount = resolved.messages.filter((m) => !m.optimisticStatus).length;
+        const replyCount = Math.max(prev.parentMessage.replyCount ?? 0, confirmedThreadCount);
         return {
           ...prev,
           parentMessage: {
@@ -199,18 +205,13 @@ export function ThreadDrawer({
 
       queryClient.setQueryData<ChannelMessageCache>(channelMsgKey, (prev) => {
         if (!prev) return prev;
-        return {
-          ...prev,
-          messages: prev.messages.map((m) =>
-            m.id === parentId
-              ? {
-                  ...m,
-                  replyCount: Math.max((m.replyCount ?? 0) + 1, 1),
-                  lastReplyAt: serverReply.createdAt,
-                }
-              : m,
-          ),
-        };
+        return applyOwnThreadReplyToChannelCache(
+          prev,
+          parentId,
+          serverReply,
+          confirmedThreadCount,
+          alreadyConfirmedInThread,
+        );
       });
     } catch (err) {
       let errorMessage = "Failed to send reply";
@@ -370,17 +371,42 @@ export function ThreadDrawer({
                     <p className="text-sm italic text-[var(--text-muted)]">
                       This message was deleted
                     </p>
-                  ) : (parentMessage.body ?? "").trim().length > 0 ? (
-                    <FormattedBody
-                      body={parentMessage.body ?? ""}
-                      mentionTargets={mentionTargets}
-                      currentUserId={currentUserId}
-                    />
-                  ) : parentMessage.attachments && parentMessage.attachments.length > 0 ? (
-                    <p className="text-xs text-[var(--text-muted)]">
-                      📎 {parentMessage.attachments.map((att) => att.fileName).join(", ")}
-                    </p>
-                  ) : null}
+                  ) : (
+                    (() => {
+                      const { text, gifUrl } = splitTextAndGif(parentMessage.body ?? "");
+                      const hasText = text.trim().length > 0;
+                      return (
+                        <>
+                          {hasText && (
+                            <FormattedBody
+                              body={text}
+                              mentionTargets={mentionTargets}
+                              currentUserId={currentUserId}
+                            />
+                          )}
+                          {gifUrl && (
+                            <div className={hasText ? "mt-2" : ""}>
+                              <div className="inline-block overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
+                                <img
+                                  src={gifUrl}
+                                  alt="GIF preview"
+                                  loading="lazy"
+                                  className="max-h-64 max-w-xs sm:max-w-sm object-contain"
+                                />
+                              </div>
+                            </div>
+                          )}
+                          {parentMessage.attachments && parentMessage.attachments.length > 0 && (
+                            <MessageAttachments
+                              attachments={parentMessage.attachments}
+                              workspaceId={workspaceId}
+                              hasText={hasText}
+                            />
+                          )}
+                        </>
+                      );
+                    })()
+                  )}
                 </div>
               </div>
             </div>
@@ -449,17 +475,42 @@ export function ThreadDrawer({
                           <p className="text-sm italic text-[var(--text-muted)]">
                             This message was deleted
                           </p>
-                        ) : (reply.body ?? "").trim().length > 0 ? (
-                          <FormattedBody
-                            body={reply.body ?? ""}
-                            mentionTargets={mentionTargets}
-                            currentUserId={currentUserId}
-                          />
-                        ) : reply.attachments && reply.attachments.length > 0 ? (
-                          <p className="text-xs text-[var(--text-muted)]">
-                            📎 {reply.attachments.map((att) => att.fileName).join(", ")}
-                          </p>
-                        ) : null}
+                        ) : (
+                          (() => {
+                            const { text, gifUrl } = splitTextAndGif(reply.body ?? "");
+                            const hasText = text.trim().length > 0;
+                            return (
+                              <>
+                                {hasText && (
+                                  <FormattedBody
+                                    body={text}
+                                    mentionTargets={mentionTargets}
+                                    currentUserId={currentUserId}
+                                  />
+                                )}
+                                {gifUrl && (
+                                  <div className={hasText ? "mt-2" : ""}>
+                                    <div className="inline-block overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
+                                      <img
+                                        src={gifUrl}
+                                        alt="GIF preview"
+                                        loading="lazy"
+                                        className="max-h-64 max-w-xs sm:max-w-sm object-contain"
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                                {reply.attachments && reply.attachments.length > 0 && (
+                                  <MessageAttachments
+                                    attachments={reply.attachments}
+                                    workspaceId={workspaceId}
+                                    hasText={hasText}
+                                  />
+                                )}
+                              </>
+                            );
+                          })()
+                        )}
                         {grouped && isPending && (
                           <div className=" text-[11px] text-primary">Sending...</div>
                         )}
