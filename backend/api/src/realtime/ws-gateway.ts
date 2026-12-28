@@ -417,14 +417,28 @@ export const wsRoutes: FastifyPluginAsync<{
 
               // Verify session is still active in DB
               const sessionRes = await db.query(
-                `SELECT id FROM sessions
-                 WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now()`,
+                `SELECT s.id, u.email_verified_at
+                 FROM sessions s
+                 INNER JOIN users u ON u.id = s.user_id
+                 WHERE s.id = $1
+                   AND s.user_id = $2
+                   AND s.revoked_at IS NULL
+                   AND s.expires_at > now()
+                   AND u.deleted_at IS NULL`,
                 [payload.sessionId, payload.userId],
               );
 
-              if (!sessionRes.rows || sessionRes.rows.length === 0) {
+              const sessionRow = sessionRes.rows?.[0] as
+                { id: string; email_verified_at: Date | null } | undefined;
+              if (!sessionRow) {
                 sendPreAuthError("UNAUTHORIZED", "Session is revoked or expired");
                 socket.close(WS_CLOSE_CODES.AUTH_FAILED, "Session inactive");
+                return;
+              }
+
+              if (deps.config.REQUIRE_EMAIL_VERIFICATION && !sessionRow.email_verified_at) {
+                sendPreAuthError("EMAIL_NOT_VERIFIED", "Please verify your email address");
+                socket.close(WS_CLOSE_CODES.AUTH_FAILED, "Email verification required");
                 return;
               }
 

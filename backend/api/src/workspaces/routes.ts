@@ -733,18 +733,33 @@ export const workspaceRoutes: FastifyPluginAsync<{
         }
 
         const inviteUrl = `${config.WEB_ORIGIN}/invite/${rawToken}`;
-        await deps.emailDispatcher?.enqueue({
-          type: "workspace_invite",
-          email: txResult.invite.email,
-          workspaceName: txResult.workspaceName,
-          inviterName: txResult.inviterName,
-          role: txResult.invite.role,
-          token: rawToken,
-          inviteUrl,
-        });
+        let emailSent = false;
+        let emailWarning: string | undefined;
+        if (deps.emailDispatcher) {
+          try {
+            await deps.emailDispatcher.enqueue({
+              type: "workspace_invite",
+              email: txResult.invite.email,
+              workspaceName: txResult.workspaceName,
+              inviterName: txResult.inviterName,
+              role: txResult.invite.role,
+              token: rawToken,
+              inviteUrl,
+            });
+            emailSent = true;
+          } catch (err) {
+            emailWarning = "Invite created, but the email could not be sent.";
+            request.log.warn(
+              { err, workspaceId, inviteId: txResult.invite.id },
+              "Failed to send workspace invite email",
+            );
+          }
+        }
 
         return reply.status(201).send({
           ok: true,
+          emailSent,
+          ...(emailWarning ? { emailWarning } : {}),
           invite: {
             id: txResult.invite.id,
             email: txResult.invite.email,

@@ -378,14 +378,18 @@ export function WorkspaceSettingsView() {
     setActionError(null);
     setIsSendingEmailInvite(true);
     try {
-      await sendWorkspaceEmailInvite(workspaceId, {
+      const res = await sendWorkspaceEmailInvite(workspaceId, {
         email: inviteEmail.trim(),
         role: isSuperadmin ? inviteRole : "member",
       });
       setInviteEmail("");
       setInviteRole("member");
       await queryClient.invalidateQueries({ queryKey: workspaceKeys.invites(workspaceId) });
-      showToast("Invitation email sent");
+      if (res.emailSent === false) {
+        showToast(res.emailWarning ?? "Invite created, but the email could not be sent.", "error");
+      } else {
+        showToast("Invitation email sent");
+      }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to send invitation email");
     } finally {

@@ -118,6 +118,8 @@ export const serverEnvSchema = z
       z.coerce.number().int().min(1).max(65535).optional(),
     ),
     EMAIL_FROM: optionalNonEmptyString,
+    RESEND_API_KEY: optionalNonEmptyString,
+    REQUIRE_EMAIL_VERIFICATION: booleanFlag.optional(),
     VAPID_PUBLIC_KEY: optionalNonEmptyString,
     VAPID_PRIVATE_KEY: optionalNonEmptyString,
     VAPID_SUBJECT: optionalNonEmptyString,
@@ -156,6 +158,14 @@ export const serverEnvSchema = z
   .refine((data) => !(data.NODE_ENV === "production" && data.AUTO_VERIFY_EMAIL), {
     message: "AUTO_VERIFY_EMAIL cannot be enabled when NODE_ENV is production",
     path: ["AUTO_VERIFY_EMAIL"],
+  })
+  .refine((data) => !(Boolean(data.RESEND_API_KEY) && !data.EMAIL_FROM), {
+    message: "RESEND_API_KEY needs EMAIL_FROM",
+    path: ["EMAIL_FROM"],
+  })
+  .refine((data) => !(data.REQUIRE_EMAIL_VERIFICATION && !data.RESEND_API_KEY), {
+    message: "REQUIRE_EMAIL_VERIFICATION requires RESEND_API_KEY",
+    path: ["REQUIRE_EMAIL_VERIFICATION"],
   })
   .refine(
     (data) =>

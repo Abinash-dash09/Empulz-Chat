@@ -72,6 +72,8 @@ export interface WorkspaceInviteDto {
 
 export interface EmailInviteResponseDto {
   ok: boolean;
+  emailSent?: boolean;
+  emailWarning?: string;
   invite: {
     id: string;
     email: string;

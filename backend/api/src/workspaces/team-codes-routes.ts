@@ -186,9 +186,10 @@ export const teamCodeRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asy
             const userRes = await client.query<{
               id: string;
               email: string;
+              email_verified_at: Date | null;
               is_super_admin: boolean;
             }>(
-              `SELECT id, email, is_super_admin
+              `SELECT id, email, email_verified_at, is_super_admin
                FROM users
                WHERE id = $1 AND deleted_at IS NULL
                FOR UPDATE`,
@@ -197,6 +198,10 @@ export const teamCodeRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asy
             const user = userRes.rows[0];
             if (!user) {
               return { error: "INVALID_CODE" as const };
+            }
+
+            if (config.RESEND_API_KEY && !user.email_verified_at) {
+              return { error: "EMAIL_NOT_VERIFIED" as const };
             }
 
             if (!allowedEmails.includes(user.email.trim().toLowerCase())) {
@@ -282,6 +287,15 @@ export const teamCodeRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asy
         );
 
         if ("error" in txResult) {
+          if (txResult.error === "EMAIL_NOT_VERIFIED") {
+            return reply.status(403).send({
+              error: {
+                code: "EMAIL_NOT_VERIFIED",
+                message: "Please verify your email address before using the super admin code",
+                requestId: request.id,
+              },
+            });
+          }
           await recordWrongAttempt(principal.userId, clientIp);
           return reply.status(400).send({
             error: {

@@ -68,7 +68,12 @@ import {
   createBullMqUnfurlDispatcher,
   type UnfurlDispatcher,
 } from "./integrations/unfurl-queue.js";
-import { createBullMqEmailDispatcher, type EmailDispatcher } from "./auth/email-queue.js";
+import {
+  createBullMqEmailDispatcher,
+  createResendEmailDispatcher,
+  type EmailDispatcher,
+} from "./auth/email-queue.js";
+import { setEmailVerificationRequired } from "./auth/middleware.js";
 import {
   createBullMqDataExportDispatcher,
   type DataExportDispatcher,
@@ -281,6 +286,12 @@ export async function buildApp(
   if (deps.config.NODE_ENV === "production" && deps.config.AUTO_VERIFY_EMAIL) {
     throw new Error("AUTO_VERIFY_EMAIL cannot be enabled when NODE_ENV is production");
   }
+  if (deps.config.RESEND_API_KEY && !deps.config.EMAIL_FROM) {
+    throw new Error("RESEND_API_KEY needs EMAIL_FROM");
+  }
+  if (deps.config.REQUIRE_EMAIL_VERIFICATION && !deps.config.RESEND_API_KEY) {
+    throw new Error("REQUIRE_EMAIL_VERIFICATION requires RESEND_API_KEY");
+  }
 
   const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -301,6 +312,8 @@ export async function buildApp(
     },
     logger: options?.logger ?? defaultLoggerOptions,
   });
+
+  setEmailVerificationRequired(app, Boolean(deps.config.REQUIRE_EMAIL_VERIFICATION));
 
   // Echo X-Request-Id header on all responses
   app.addHook("onSend", async (request, reply) => {
@@ -636,10 +649,18 @@ export async function buildApp(
     !deps.unfurlDispatcher && hasRealValkeyClient
       ? createBullMqUnfurlDispatcher(deps.config.VALKEY_URL)
       : null;
-  const ownedEmailDispatcher =
-    !deps.emailDispatcher && hasRealValkeyClient
-      ? createBullMqEmailDispatcher(deps.config.VALKEY_URL)
-      : null;
+  const useResendEmail = Boolean(deps.config.RESEND_API_KEY && deps.config.EMAIL_FROM);
+  const ownedEmailDispatcher = !deps.emailDispatcher
+    ? useResendEmail
+      ? createResendEmailDispatcher({
+          apiKey: deps.config.RESEND_API_KEY!,
+          emailFrom: deps.config.EMAIL_FROM!,
+          logger: app.log,
+        })
+      : hasRealValkeyClient
+        ? createBullMqEmailDispatcher(deps.config.VALKEY_URL)
+        : null
+    : null;
   const ownedDataExportDispatcher =
     !deps.dataExportDispatcher && hasRealValkeyClient
       ? createBullMqDataExportDispatcher(deps.config.VALKEY_URL)

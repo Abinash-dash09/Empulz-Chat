@@ -47,6 +47,7 @@ import {
 } from "../lib/network";
 import { listMentionsReactions, listUnreads } from "../lib/messages-api";
 import { useAuthStore } from "../stores/auth";
+import { requestEmailVerification } from "../lib/auth-api";
 import { useUiStore } from "../stores/ui";
 import { FilesView } from "../components/workspace/files-view";
 import {
@@ -93,6 +94,11 @@ export function WorkspaceShell() {
   }, [channelId, location.pathname, location.search, location.state, navigate]);
 
   const currentUserId = useAuthStore((s) => s.user?.id ?? "");
+  const currentUser = useAuthStore((s) => s.user);
+  const emailDeliveryEnabled = useAuthStore((s) => s.emailDeliveryEnabled);
+  const emailVerificationRequired = useAuthStore((s) => s.emailVerificationRequired);
+  const [resendingVerify, setResendingVerify] = useState(false);
+  const [verifyBannerMessage, setVerifyBannerMessage] = useState<string | null>(null);
   const tourStorageKey = `empulz_tour_dismissed_${currentUserId || "anon"}`;
   const [tourDismissed, setTourDismissed] = useState<boolean>(() => {
     try {
@@ -141,6 +147,9 @@ export function WorkspaceShell() {
         e.preventDefault();
         toggleSearch();
       } else if (e.key === "Escape") {
+        if (e.defaultPrevented || document.querySelector('[role="dialog"]')) {
+          return;
+        }
         setDrawerOpen(false);
         setPinsOpen(false);
         setSavedItemsOpen(false);
@@ -151,8 +160,8 @@ export function WorkspaceShell() {
         setMobileSidebarOpen(false);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
     toggleSearch,
     setDrawerOpen,
@@ -462,6 +471,45 @@ export function WorkspaceShell() {
         isOverlayOpen ? "max-lg:overflow-hidden" : ""
       }`}
     >
+      {currentUser &&
+        !currentUser.emailVerified &&
+        emailDeliveryEnabled &&
+        !emailVerificationRequired && (
+          <div
+            role="status"
+            data-testid="verify-email-banner"
+            className="flex items-center justify-between gap-3 border-b border-primary/25 bg-[var(--accent-primary-soft)] px-4 py-2 text-[12.5px] text-text shrink-0"
+          >
+            <span className="truncate font-medium">
+              {verifyBannerMessage ?? "Verify your email address to secure your account."}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={resendingVerify}
+              onClick={async () => {
+                setResendingVerify(true);
+                try {
+                  await requestEmailVerification();
+                  setVerifyBannerMessage("Verification email sent.");
+                } catch (err) {
+                  setVerifyBannerMessage(
+                    err instanceof Error && err.message
+                      ? err.message
+                      : "Could not send verification email.",
+                  );
+                } finally {
+                  setResendingVerify(false);
+                }
+              }}
+              className="h-7 px-3 text-[11.5px] shrink-0"
+            >
+              {resendingVerify ? "Sending..." : "Send verification email"}
+            </Button>
+          </div>
+        )}
+
       {(!isOnline || wsStatus === "reconnecting") && (
         <div
           role="status"

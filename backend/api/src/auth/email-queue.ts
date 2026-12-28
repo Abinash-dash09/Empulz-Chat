@@ -1,5 +1,13 @@
+import crypto from "node:crypto";
 import { Queue, type JobsOptions } from "bullmq";
-import { EMAIL_DELIVERY_QUEUE_NAME, type EmailDeliveryJobPayload } from "@empulz/shared";
+import {
+  EMAIL_DELIVERY_QUEUE_NAME,
+  emailDeliveryJobSchema,
+  renderPasswordResetEmail,
+  renderVerificationEmail,
+  renderWorkspaceInviteEmail,
+  type EmailDeliveryJobPayload,
+} from "@empulz/shared";
 import { createBullMqValkeyClient } from "../realtime/valkey.js";
 
 export const DEFAULT_EMAIL_JOB_OPTIONS: JobsOptions = {
@@ -15,6 +23,125 @@ export const DEFAULT_EMAIL_JOB_OPTIONS: JobsOptions = {
 export interface EmailDispatcher {
   enqueue(payload: EmailDeliveryJobPayload): Promise<void>;
   close?: () => Promise<void>;
+}
+
+const RESEND_API_URL = "https://api.resend.com/emails";
+const RESEND_TIMEOUT_MS = 10_000;
+const RESEND_MAX_RETRIES = 2;
+
+export interface ResendEmailLogger {
+  warn?: (obj: unknown, msg?: string) => void;
+  error?: (obj: unknown, msg?: string) => void;
+}
+
+function renderEmailFromPayload(payload: EmailDeliveryJobPayload): {
+  subject: string;
+  text: string;
+  html: string;
+} {
+  if (payload.type === "verify_email") {
+    return renderVerificationEmail({
+      displayName: payload.displayName,
+      verificationUrl: payload.verificationUrl,
+    });
+  }
+  if (payload.type === "reset_password") {
+    return renderPasswordResetEmail({
+      displayName: payload.displayName,
+      resetUrl: payload.resetUrl,
+    });
+  }
+  return renderWorkspaceInviteEmail({
+    workspaceName: payload.workspaceName,
+    inviterName: payload.inviterName,
+    role: payload.role,
+    inviteUrl: payload.inviteUrl,
+  });
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || status >= 500;
+}
+
+/**
+ * Creates a direct HTTPS EmailDispatcher backed by the Resend API (no Redis/worker required).
+ */
+export function createResendEmailDispatcher(options: {
+  apiKey: string;
+  emailFrom: string;
+  fetchFn?: typeof fetch;
+  timeoutMs?: number;
+  retryDelayMs?: number;
+  logger?: ResendEmailLogger;
+}): EmailDispatcher {
+  const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? RESEND_TIMEOUT_MS;
+  const retryDelayMs = options.retryDelayMs ?? 250;
+
+  return {
+    async enqueue(rawPayload: EmailDeliveryJobPayload): Promise<void> {
+      const payload = emailDeliveryJobSchema.parse(rawPayload);
+      const { subject, text, html } = renderEmailFromPayload(payload);
+      const idempotencyKey = crypto.randomUUID();
+      const body = JSON.stringify({
+        from: options.emailFrom,
+        to: payload.email,
+        subject,
+        text,
+        html,
+      });
+
+      let lastError: Error | null = null;
+      for (let attempt = 0; attempt <= RESEND_MAX_RETRIES; attempt += 1) {
+        if (attempt > 0 && retryDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+        }
+        try {
+          const res = await fetchFn(RESEND_API_URL, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${options.apiKey}`,
+              "Content-Type": "application/json",
+              "Idempotency-Key": idempotencyKey,
+            },
+            body,
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          if (res.ok) {
+            return;
+          }
+          const err = new Error(`Resend email delivery failed with status ${res.status}`);
+          if (!isRetryableStatus(res.status)) {
+            options.logger?.error?.(
+              { status: res.status, emailType: payload.type, attempt: attempt + 1 },
+              "Resend email delivery rejected",
+            );
+            throw err;
+          }
+          lastError = err;
+          options.logger?.warn?.(
+            { status: res.status, emailType: payload.type, attempt: attempt + 1 },
+            "Resend email delivery retryable error",
+          );
+        } catch (err) {
+          if (
+            err instanceof Error &&
+            err.message.startsWith("Resend email delivery failed with status 4") &&
+            !err.message.endsWith("429")
+          ) {
+            throw err;
+          }
+          lastError = err instanceof Error ? err : new Error("Resend email delivery failed");
+          options.logger?.warn?.(
+            { emailType: payload.type, attempt: attempt + 1, reason: lastError.name },
+            "Resend email delivery network or timeout error",
+          );
+        }
+      }
+
+      throw lastError ?? new Error("Resend email delivery failed");
+    },
+  };
 }
 
 /**

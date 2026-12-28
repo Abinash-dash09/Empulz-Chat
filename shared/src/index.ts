@@ -1,4 +1,5 @@
 export * from "./constants/brand.js";
+export * from "./email/templates.js";
 export * from "./redis.js";
 export * from "./env/schema.js";
 export * from "./env/parse.js";
