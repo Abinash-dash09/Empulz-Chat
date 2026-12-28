@@ -168,7 +168,6 @@ export function ChannelArea({
   const typingKey = channelTypingKey(workspaceId, channel.id);
   const typingUserIds = useRealtimeStore((s) => s.typingByChannel[typingKey]);
 
-  const drawerOpen = useUiStore((s) => s.drawerOpen);
   const toggleDrawer = useUiStore((s) => s.toggleDrawer);
   const pinsOpen = useUiStore((s) => s.pinsOpen);
   const togglePins = useUiStore((s) => s.togglePins);
@@ -1059,15 +1058,11 @@ export function ChannelArea({
                   <Search className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
 
-                <button
-                  type="button"
-                  onClick={toggleDrawer}
-                  aria-label={drawerOpen ? "Close members drawer" : "Open members drawer"}
-                  aria-pressed={drawerOpen}
-                  title="View Channel Members"
-                  className={`inline-flex items-center gap-1.5 h-8 pl-1.5 pr-3 rounded-full border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                    drawerOpen ? "bg-primary text-primary-foreground border-primary" : "glass-chip"
-                  }`}
+                {/* Only shows who is here; the members list opens from the menu next to it */}
+                <span
+                  role="img"
+                  aria-label={`${memberCount} ${memberCount === 1 ? "member" : "members"}`}
+                  className="inline-flex items-center gap-1.5 h-8 pl-1.5 pr-3 rounded-full border text-xs font-semibold bg-primary text-primary-foreground border-primary cursor-default select-none"
                 >
                   {membersQuery.data && membersQuery.data.length > 0 ? (
                     <span className="flex items-center -space-x-1.5">
@@ -1081,10 +1076,10 @@ export function ChannelArea({
                       ))}
                     </span>
                   ) : (
-                    <Users className="h-3.5 w-3.5 text-primary" />
+                    <Users className="h-3.5 w-3.5" />
                   )}
                   <span className="text-[12px] tabular-nums">{memberCount}</span>
-                </button>
+                </span>
 
                 <div className="relative">
                   <button
@@ -1126,6 +1121,18 @@ export function ChannelArea({
                             {savedMessageIds.size}
                           </span>
                         )}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSettingsMenuOpen(false);
+                          toggleDrawer();
+                        }}
+                        className="w-full flex items-center gap-2 text-left px-3 py-1.5 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text cursor-pointer"
+                      >
+                        <Users className="h-3.5 w-3.5 text-primary" />
+                        <span>{isDm ? "People in this chat" : "Channel members"}</span>
                       </button>
                       {!isDm && canEditTopic && (
                         <button
