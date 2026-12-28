@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, MessageSquare, RefreshCw } from "lucide-react";
 import { Button } from "../ui/button";
@@ -24,7 +24,9 @@ import { useAuthStore } from "../../stores/auth";
 import { FormattedBody } from "../messages/formatted-body";
 import { AvatarContent } from "../ui/avatar-content";
 import { formatShortTime } from "../messages/message-list";
-import { MessageComposer } from "../messages/message-composer";
+import { MessageComposer, type MessageComposerHandle } from "../messages/message-composer";
+import { FileDropOverlay } from "../ui/file-drop-overlay";
+import { useFileDropZone } from "../../lib/file-drop";
 
 interface ThreadDrawerProps {
   workspaceId: string;
@@ -79,6 +81,23 @@ export function ThreadDrawer({
   const isDm = channel.type === "dm";
   const isArchived = !isDm && Boolean(channel.archivedAt);
   const channelName = isDm ? (channel.otherUser?.displayName ?? "Direct Message") : channel.name;
+  const threadComposerRef = useRef<MessageComposerHandle | null>(null);
+  const currentMemberTimeout = members.find((m) => m.id === currentUserId)?.timeoutUntil ?? null;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!currentMemberTimeout) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [currentMemberTimeout]);
+  const isTimedOut = Boolean(
+    currentMemberTimeout && new Date(currentMemberTimeout).getTime() > nowMs,
+  );
+  const canDropFiles = Boolean(workspaceId) && channel.isMember && !isArchived && !isTimedOut;
+  const { isDragOver, dragProps } = useFileDropZone({
+    enabled: canDropFiles,
+    onFiles: (files) => threadComposerRef.current?.addFiles(files),
+    onFolderRejected: () => threadComposerRef.current?.showNotice("Folders can't be attached"),
+  });
 
   const mentionTargets = useMemo<MentionTarget[]>(
     () => members.map((m) => ({ userId: m.id, displayName: m.displayName })),
@@ -301,7 +320,9 @@ export function ThreadDrawer({
       closeAriaLabel="Close thread"
       onClose={onClose}
       scrollable={false}
+      {...dragProps}
     >
+      <FileDropOverlay visible={isDragOver} />
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {threadQuery.isLoading ? (
           <div role="status" className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
@@ -349,13 +370,17 @@ export function ThreadDrawer({
                     <p className="text-sm italic text-[var(--text-muted)]">
                       This message was deleted
                     </p>
-                  ) : (
+                  ) : (parentMessage.body ?? "").trim().length > 0 ? (
                     <FormattedBody
                       body={parentMessage.body ?? ""}
                       mentionTargets={mentionTargets}
                       currentUserId={currentUserId}
                     />
-                  )}
+                  ) : parentMessage.attachments && parentMessage.attachments.length > 0 ? (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      📎 {parentMessage.attachments.map((att) => att.fileName).join(", ")}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -424,13 +449,17 @@ export function ThreadDrawer({
                           <p className="text-sm italic text-[var(--text-muted)]">
                             This message was deleted
                           </p>
-                        ) : (
+                        ) : (reply.body ?? "").trim().length > 0 ? (
                           <FormattedBody
                             body={reply.body ?? ""}
                             mentionTargets={mentionTargets}
                             currentUserId={currentUserId}
                           />
-                        )}
+                        ) : reply.attachments && reply.attachments.length > 0 ? (
+                          <p className="text-xs text-[var(--text-muted)]">
+                            📎 {reply.attachments.map((att) => att.fileName).join(", ")}
+                          </p>
+                        ) : null}
                         {grouped && isPending && (
                           <div className=" text-[11px] text-primary">Sending...</div>
                         )}
@@ -483,6 +512,7 @@ export function ThreadDrawer({
       {/* Dedicated Thread Reply Composer */}
       <MessageComposer
         key={`thread-composer-${parentId}`}
+        composerHandleRef={threadComposerRef}
         workspaceId={workspaceId}
         channelName={channelName}
         placeholder="Reply in thread..."

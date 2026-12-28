@@ -200,13 +200,15 @@ export function PinnedMessagesDrawer({
                 </span>
               </div>
 
-              <div className="text-[13px] text-[var(--text-secondary)] break-words">
-                <FormattedBody
-                  body={msg.body ?? ""}
-                  mentionTargets={mentionTargets}
-                  currentUserId={currentUserId}
-                />
-              </div>
+              {(msg.body ?? "").trim().length > 0 && (
+                <div className="text-[13px] text-[var(--text-secondary)] break-words">
+                  <FormattedBody
+                    body={msg.body ?? ""}
+                    mentionTargets={mentionTargets}
+                    currentUserId={currentUserId}
+                  />
+                </div>
+              )}
 
               {msg.attachments && msg.attachments.length > 0 && (
                 <div className=" text-[11px] text-[var(--text-muted)]">

@@ -7,7 +7,14 @@ import React, {
   type ReactNode,
 } from "react";
 import { observeElementRect, useVirtualizer } from "@tanstack/react-virtual";
-import { hasRole, MAX_MESSAGE_BODY_LENGTH, type WorkspaceRole } from "@empulz/shared";
+import {
+  hasRole,
+  isPlayableAudioMimeType,
+  isPlayableVideoMimeType,
+  isPreviewImageMimeType,
+  MAX_MESSAGE_BODY_LENGTH,
+  type WorkspaceRole,
+} from "@empulz/shared";
 import {
   AlertCircle,
   ArrowDown,
@@ -276,6 +283,9 @@ export function MessageList({
   const [isDeleting, setIsDeleting] = useState(false);
   const [lightboxAttachment, setLightboxAttachment] = useState<AttachmentDto | null>(null);
   const [lightboxZoom, setLightboxZoom] = useState(100);
+  const [expandedImageMessageIds, setExpandedImageMessageIds] = useState<Record<string, boolean>>(
+    {},
+  );
   const [mentionProfileUserId, setMentionProfileUserId] = useState<string | null>(null);
   const [editHistoryMsg, setEditHistoryMsg] = useState<CachedMessage | null>(null);
   const [editHistoryItems, setEditHistoryItems] = useState<MessageEditDto[]>([]);
@@ -650,7 +660,11 @@ export function MessageList({
 
   const submitEdit = async (messageId: string, bodyOverride?: string) => {
     const trimmed = (bodyOverride ?? editDraft).trim();
-    if (!trimmed || trimmed.length > MAX_MESSAGE_BODY_LENGTH || isSavingEdit) return;
+    const targetMsg = messages.find((m) => m.id === messageId);
+    const hasAttachments = (targetMsg?.attachments?.length ?? 0) > 0;
+    if ((!trimmed && !hasAttachments) || trimmed.length > MAX_MESSAGE_BODY_LENGTH || isSavingEdit) {
+      return;
+    }
     setIsSavingEdit(true);
     try {
       await onSaveEdit(messageId, trimmed);
@@ -1100,13 +1114,15 @@ export function MessageList({
                             />
                           ) : (
                             <div>
-                              <FormattedBody
-                                body={splitTextAndGif(msg.body).text}
-                                mentionTargets={mentionTargets}
-                                currentUserId={currentUserId}
-                                onMentionClick={(uid) => setMentionProfileUserId(uid)}
-                                highlightKeywords={highlightKeywords}
-                              />
+                              {splitTextAndGif(msg.body).text.trim().length > 0 && (
+                                <FormattedBody
+                                  body={splitTextAndGif(msg.body).text}
+                                  mentionTargets={mentionTargets}
+                                  currentUserId={currentUserId}
+                                  onMentionClick={(uid) => setMentionProfileUserId(uid)}
+                                  highlightKeywords={highlightKeywords}
+                                />
+                              )}
                               {msg.editedAt &&
                                 (workspaceId &&
                                 (msg.authorId === currentUserId || hasRole(myRole, "admin")) ? (
@@ -1195,17 +1211,33 @@ export function MessageList({
                           )}
 
                           {!isDeleted && msg.attachments && msg.attachments.length > 0 && (
-                            <div className="mt-2 space-y-2" aria-label="Message attachments">
+                            <div
+                              className={
+                                splitTextAndGif(msg.body).text.trim().length > 0
+                                  ? "mt-2 space-y-2"
+                                  : "space-y-2"
+                              }
+                              aria-label="Message attachments"
+                            >
                               {(() => {
                                 const imageAttachments = msg.attachments.filter((att) =>
-                                  att.mimeType.startsWith("image/"),
+                                  isPreviewImageMimeType(att.mimeType),
+                                );
+                                const videoAttachments = msg.attachments.filter((att) =>
+                                  isPlayableVideoMimeType(att.mimeType),
+                                );
+                                const audioAttachments = msg.attachments.filter((att) =>
+                                  isPlayableAudioMimeType(att.mimeType),
                                 );
                                 const fileAttachments = msg.attachments.filter(
-                                  (att) => !att.mimeType.startsWith("image/"),
+                                  (att) =>
+                                    !isPreviewImageMimeType(att.mimeType) &&
+                                    !isPlayableVideoMimeType(att.mimeType) &&
+                                    !isPlayableAudioMimeType(att.mimeType),
                                 );
                                 return (
                                   <>
-                                    {imageAttachments.length > 0 && (
+                                    {imageAttachments.length === 1 && (
                                       <div className="flex flex-wrap gap-2.5">
                                         {imageAttachments.map((att) => {
                                           if (att.quarantineStatus === "infected") {
@@ -1247,6 +1279,225 @@ export function MessageList({
                                                 className="max-h-52 w-full sm:w-auto max-w-full sm:max-w-xs object-cover transition-transform duration-200 group-hover/img:scale-[1.03]"
                                               />
                                             </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                    {imageAttachments.length >= 2 &&
+                                      (() => {
+                                        const isExpanded = Boolean(expandedImageMessageIds[msg.id]);
+                                        const hiddenCount =
+                                          !isExpanded && imageAttachments.length > 6
+                                            ? imageAttachments.length - 6
+                                            : 0;
+                                        const visibleImages =
+                                          hiddenCount > 0
+                                            ? imageAttachments.slice(0, 6)
+                                            : imageAttachments;
+                                        return (
+                                          <div
+                                            data-testid="attachment-image-grid"
+                                            className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-w-[360px] sm:max-w-[420px]"
+                                          >
+                                            {visibleImages.map((att, idx) => {
+                                              const isOverflowTile = idx === 5 && hiddenCount > 0;
+                                              if (att.quarantineStatus === "infected") {
+                                                if (isOverflowTile) {
+                                                  return (
+                                                    <button
+                                                      key={att.id}
+                                                      type="button"
+                                                      data-testid="attachment-image-more"
+                                                      aria-label={`Show ${hiddenCount} more photos`}
+                                                      onClick={() =>
+                                                        setExpandedImageMessageIds((prev) => ({
+                                                          ...prev,
+                                                          [msg.id]: true,
+                                                        }))
+                                                      }
+                                                      className="relative aspect-square overflow-hidden rounded-lg border border-danger/30 bg-[var(--status-danger-soft)] flex flex-col items-center justify-center p-2 text-xs text-danger cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                                    >
+                                                      <span className="text-base font-bold">
+                                                        +{hiddenCount}
+                                                      </span>
+                                                    </button>
+                                                  );
+                                                }
+                                                return (
+                                                  <div
+                                                    key={att.id}
+                                                    data-testid="attachment-quarantined"
+                                                    className="aspect-square flex flex-col items-center justify-center gap-1 rounded-lg border border-danger/30 bg-[var(--status-danger-soft)] p-2 text-center text-[11px] text-danger"
+                                                  >
+                                                    <span className="font-medium blur-[2px] select-none truncate max-w-full">
+                                                      {att.fileName}
+                                                    </span>
+                                                    <span className="font-semibold">
+                                                      Quarantined (blocked)
+                                                    </span>
+                                                  </div>
+                                                );
+                                              }
+                                              const previewUrl = sanitizeAttachmentUrl(
+                                                att.thumbnailUrl || att.url,
+                                              );
+                                              if (!previewUrl) return null;
+                                              if (isOverflowTile) {
+                                                return (
+                                                  <button
+                                                    key={att.id}
+                                                    type="button"
+                                                    data-testid="attachment-image-more"
+                                                    aria-label={`Show ${hiddenCount} more photos (${att.fileName})`}
+                                                    onClick={() =>
+                                                      setExpandedImageMessageIds((prev) => ({
+                                                        ...prev,
+                                                        [msg.id]: true,
+                                                      }))
+                                                    }
+                                                    className="group/img relative aspect-square overflow-hidden rounded-lg border border-[var(--border-hairline)] hover:border-primary/50 bg-[var(--bg-elevated)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                                                  >
+                                                    <img
+                                                      src={previewUrl}
+                                                      alt={att.fileName}
+                                                      loading="lazy"
+                                                      data-testid="attachment-image"
+                                                      className="h-full w-full object-cover"
+                                                    />
+                                                    <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
+                                                      <span className="text-lg font-bold text-white">
+                                                        +{hiddenCount}
+                                                      </span>
+                                                    </div>
+                                                  </button>
+                                                );
+                                              }
+                                              return (
+                                                <button
+                                                  key={att.id}
+                                                  type="button"
+                                                  aria-label={`Preview ${att.fileName}`}
+                                                  onClick={() => {
+                                                    setLightboxZoom(100);
+                                                    setLightboxAttachment(att);
+                                                  }}
+                                                  className="group/img relative aspect-square overflow-hidden rounded-lg border border-[var(--border-hairline)] hover:border-primary/50 bg-[var(--bg-elevated)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
+                                                >
+                                                  <img
+                                                    src={previewUrl}
+                                                    alt={att.fileName}
+                                                    loading="lazy"
+                                                    data-testid="attachment-image"
+                                                    className="h-full w-full object-cover transition-transform duration-200 group-hover/img:scale-[1.03]"
+                                                  />
+                                                </button>
+                                              );
+                                            })}
+                                          </div>
+                                        );
+                                      })()}
+                                    {videoAttachments.length > 0 && (
+                                      <div className="flex flex-col gap-2">
+                                        {videoAttachments.map((att) => {
+                                          if (att.quarantineStatus === "infected") {
+                                            return (
+                                              <div
+                                                key={att.id}
+                                                data-testid="attachment-quarantined"
+                                                className="flex items-center gap-2 rounded-lg border border-danger/30 bg-[var(--status-danger-soft)] px-3.5 py-2.5 text-xs text-danger max-w-full sm:max-w-sm"
+                                              >
+                                                <span className="font-medium blur-[2px] select-none truncate">
+                                                  {att.fileName}
+                                                </span>
+                                                <span className="font-semibold shrink-0">
+                                                  Quarantined (blocked)
+                                                </span>
+                                              </div>
+                                            );
+                                          }
+                                          const safeUrl = sanitizeAttachmentUrl(att.url);
+                                          if (!safeUrl) return null;
+                                          return (
+                                            <div
+                                              key={att.id}
+                                              data-testid="attachment-video"
+                                              className="max-w-full sm:max-w-md space-y-1"
+                                            >
+                                              <video
+                                                controls
+                                                preload="metadata"
+                                                src={safeUrl}
+                                                aria-label={att.fileName}
+                                                className="max-h-72 w-full rounded-lg border border-[var(--border-hairline)] bg-black"
+                                              />
+                                              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                                                <span className="truncate">{att.fileName}</span>
+                                                <a
+                                                  href={safeUrl}
+                                                  download={att.fileName}
+                                                  onClick={() => rememberDownload(workspaceId, att)}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  className="hover:underline shrink-0 ml-2"
+                                                >
+                                                  Download
+                                                </a>
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                    {audioAttachments.length > 0 && (
+                                      <div className="flex flex-col gap-2">
+                                        {audioAttachments.map((att) => {
+                                          if (att.quarantineStatus === "infected") {
+                                            return (
+                                              <div
+                                                key={att.id}
+                                                data-testid="attachment-quarantined"
+                                                className="flex items-center gap-2 rounded-lg border border-danger/30 bg-[var(--status-danger-soft)] px-3.5 py-2.5 text-xs text-danger max-w-full sm:max-w-sm"
+                                              >
+                                                <span className="font-medium blur-[2px] select-none truncate">
+                                                  {att.fileName}
+                                                </span>
+                                                <span className="font-semibold shrink-0">
+                                                  Quarantined (blocked)
+                                                </span>
+                                              </div>
+                                            );
+                                          }
+                                          const safeUrl = sanitizeAttachmentUrl(att.url);
+                                          if (!safeUrl) return null;
+                                          return (
+                                            <div
+                                              key={att.id}
+                                              data-testid="attachment-audio"
+                                              className="flex flex-col gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 max-w-full sm:max-w-sm"
+                                            >
+                                              <div className="flex items-center justify-between gap-2 text-xs">
+                                                <span className="font-medium text-[var(--text-primary)] truncate">
+                                                  {att.fileName}
+                                                </span>
+                                                <a
+                                                  href={safeUrl}
+                                                  download={att.fileName}
+                                                  onClick={() => rememberDownload(workspaceId, att)}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  className="text-[11px] text-[var(--text-muted)] hover:underline shrink-0"
+                                                >
+                                                  Download
+                                                </a>
+                                              </div>
+                                              <audio
+                                                controls
+                                                preload="metadata"
+                                                src={safeUrl}
+                                                aria-label={att.fileName}
+                                                className="w-full h-9"
+                                              />
+                                            </div>
                                           );
                                         })}
                                       </div>
