@@ -90,6 +90,22 @@ export function clearActiveChannelContext(channelId: string): void {
   }
 }
 
+const recentlyDeletedChannels = new Map<string, number>();
+
+export function markChannelRecentlyDeleted(channelId: string): void {
+  recentlyDeletedChannels.set(channelId, Date.now() + 30_000);
+}
+
+export function wasChannelRecentlyDeleted(channelId: string): boolean {
+  const expiresAt = recentlyDeletedChannels.get(channelId);
+  if (!expiresAt) return false;
+  if (Date.now() > expiresAt) {
+    recentlyDeletedChannels.delete(channelId);
+    return false;
+  }
+  return true;
+}
+
 export function setActiveChannelPinnedAtBottom(pinned: boolean): void {
   activeChannelPinnedAtBottom = pinned;
 }
@@ -579,6 +595,7 @@ export function handleRealtimeFrame(frame: RealtimeIncomingFrame): void {
   }
 
   if (frame.type === "channel.deleted" && frame.workspaceId && frame.channelId) {
+    markChannelRecentlyDeleted(frame.channelId);
     const payload = frame.data as { name?: string | null } | undefined;
     const prevChannels =
       queryClient.getQueryData<ChannelDto[]>(workspaceKeys.channels(frame.workspaceId)) ?? [];

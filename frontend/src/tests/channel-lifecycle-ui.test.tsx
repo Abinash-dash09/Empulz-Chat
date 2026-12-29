@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ChannelArea } from "../components/workspace/channel-area";
 import { WorkspaceSettingsView } from "../views/workspace-settings-view";
+import { WorkspaceShell } from "../views/workspace-shell";
 import { queryClient } from "../lib/query-client";
 import { workspaceKeys, type ChannelDto } from "../lib/workspace-api";
 import { messageKeys } from "../lib/message-cache";
@@ -400,5 +401,97 @@ describe("Channel Lifecycle UI Tests (Phase 2.2)", () => {
     const optionValues = Array.from(select.options).map((o) => o.value);
     expect(optionValues).not.toContain("design");
     expect(optionValues).toEqual(["", "tech", "sales", "general"]);
+  });
+
+  it("shows only '#name was deleted' when open channel is deleted, while keeping 'Channel not found or you are not a member' for a truly missing channel", async () => {
+    useAuthStore.setState({ status: "authed", user: USER_MEMBER, accessToken: "token" });
+    const general = makeChannel({ id: "ch-gen-2", name: "general" });
+    const deletedCh = makeChannel({ id: "ch-del-2", name: "temp-alerts" });
+    const missingChId = "ch-missing-404";
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        const u = String(url);
+        if (u.endsWith("/workspaces")) {
+          return makeJsonResponse({
+            workspaces: [
+              {
+                id: WS_ID,
+                slug: "acme",
+                name: "Acme",
+                role: "member",
+                createdAt: "2026-11-01T00:00:00.000Z",
+              },
+            ],
+          });
+        }
+        if (u.endsWith(`/workspaces/${WS_ID}/channels`)) {
+          return makeJsonResponse({ channels: [general, deletedCh] });
+        }
+        if (u.endsWith(`/workspaces/${WS_ID}/channels/${deletedCh.id}`)) {
+          return makeJsonResponse({ error: { code: "NOT_FOUND", message: "Not found" } }, 404);
+        }
+        if (u.endsWith(`/workspaces/${WS_ID}/channels/${missingChId}`)) {
+          return makeJsonResponse({ error: { code: "NOT_FOUND", message: "Not found" } }, 404);
+        }
+        return makeJsonResponse({
+          members: [],
+          online: [],
+          items: [],
+          messages: [],
+          hasMore: false,
+        });
+      }),
+    );
+
+    // 1. Deleted open channel -> shows "#temp-alerts was deleted", NOT "Channel not found or you are not a member"
+    const { unmount } = render(
+      <MemoryRouter initialEntries={[`/w/${WS_ID}/c/${deletedCh.id}`]}>
+        <QueryClientProvider client={queryClient}>
+          <Routes>
+            <Route path="/w/:workspaceId/c/:channelId" element={<WorkspaceShell />} />
+            <Route path="/w/:workspaceId" element={<div>Workspace Home</div>} />
+          </Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("general");
+    handleRealtimeFrame({
+      v: 1,
+      type: "channel.deleted",
+      workspaceId: WS_ID,
+      channelId: deletedCh.id,
+      data: { channelId: deletedCh.id, name: "temp-alerts" },
+    });
+
+    await waitFor(() => {
+      expect(useUiStore.getState().toast?.message).toBe("#temp-alerts was deleted");
+    });
+    expect(useUiStore.getState().toast?.message).not.toBe(
+      "Channel not found or you are not a member",
+    );
+    unmount();
+
+    // 2. Truly missing channel -> still shows "Channel not found or you are not a member"
+    queryClient.clear();
+    useUiStore.setState({ toast: null });
+    render(
+      <MemoryRouter initialEntries={[`/w/${WS_ID}/c/${missingChId}`]}>
+        <QueryClientProvider client={queryClient}>
+          <Routes>
+            <Route path="/w/:workspaceId/c/:channelId" element={<WorkspaceShell />} />
+            <Route path="/w/:workspaceId" element={<div>Workspace Home</div>} />
+          </Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(useUiStore.getState().toast?.message).toBe(
+        "Channel not found or you are not a member",
+      );
+    });
   });
 });

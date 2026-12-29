@@ -33,7 +33,9 @@ import {
   Clock,
   FileText,
   Hash,
+  Link2,
   List,
+  ListOrdered,
   Loader2,
   Lock,
   Paperclip,
@@ -41,6 +43,7 @@ import {
   Plus,
   SendHorizontal,
   Smile,
+  SquareCode,
   X,
 } from "lucide-react";
 import { Button } from "../ui/button";
@@ -57,6 +60,7 @@ import { PresenceDot } from "../workspace/presence-dot";
 import { EmojiPicker } from "./emoji-picker";
 import type { GifItemDto } from "../../lib/gif-api";
 import { joinTextAndGif } from "../../lib/gif-message";
+import { LinkForm } from "./link-form";
 import { GifPickerPopover } from "./gif-picker-popover";
 import { getInitials } from "./message-list";
 import { AvatarContent } from "../ui/avatar-content";
@@ -300,13 +304,21 @@ const BUILTIN_SLASH_DEFAULTS: SlashCommandItemDto[] = [
   },
 ];
 
-function toggleBulletListSmart(ed: ReturnType<typeof useEditor>): void {
+function toggleListSmart(
+  ed: ReturnType<typeof useEditor>,
+  list: "bulletList" | "orderedList" = "bulletList",
+): void {
   if (!ed) return;
   const { state, view } = ed;
   const { selection, schema } = state;
 
-  if (ed.isActive("bulletList")) {
-    ed.chain().focus().toggleBulletList().run();
+  const toggle = () =>
+    list === "bulletList"
+      ? ed.chain().focus().toggleBulletList().run()
+      : ed.chain().focus().toggleOrderedList().run();
+
+  if (ed.isActive(list)) {
+    toggle();
     return;
   }
 
@@ -387,7 +399,29 @@ function toggleBulletListSmart(ed: ReturnType<typeof useEditor>): void {
     view.dispatch(tr);
   }
 
-  ed.chain().focus().toggleBulletList().run();
+  toggle();
+}
+
+/** The selected lines become one code block, or the code block becomes lines of text again. */
+function toggleCodeBlockSmart(ed: ReturnType<typeof useEditor>): void {
+  if (!ed) return;
+  const { doc, selection } = ed.state;
+  const { $from, $to } = selection;
+  const from = $from.depth > 0 ? $from.before(1) : 0;
+  const to = $to.depth > 0 ? $to.after(1) : doc.content.size;
+  const isCode = ed.isActive("codeBlock");
+  const selected = doc.textBetween(from, to, "\n", (leaf) =>
+    leaf.type.name === "mention" ? `@${leaf.attrs.label ?? leaf.attrs.id ?? ""}` : "\n",
+  );
+  // The editor keeps an empty line below lists and code
+  const text = isCode ? selected : selected.trimEnd();
+  const asText = (value: string) => (value ? [{ type: "text", text: value }] : []);
+  const content = isCode
+    ? text.split("\n").map((line) => ({ type: "paragraph", content: asText(line) }))
+    : { type: "codeBlock", content: asText(text) };
+  // One line of code has the same size as its paragraph; more lines each add a paragraph
+  const end = from + 1 + text.length + (isCode ? text.split("\n").length - 1 : 0);
+  ed.chain().focus().insertContentAt({ from, to }, content).setTextSelection(end).run();
 }
 
 export function MessageComposer({
@@ -463,6 +497,13 @@ export function MessageComposer({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [emojiSelectedIndex, setEmojiSelectedIndex] = useState(0);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  /** The range the link goes to, with its text and address so far */
+  const [linkForm, setLinkForm] = useState<{
+    from: number;
+    to: number;
+    text: string;
+    url: string;
+  } | null>(null);
   const [gifPickerOpen, setGifPickerOpen] = useState(false);
   const [selectedGif, setSelectedGif] = useState<GifItemDto | null>(null);
   const [pickedMentions, setPickedMentions] = useState<
@@ -640,6 +681,15 @@ export function MessageComposer({
           },
         },
         horizontalRule: false,
+        link: {
+          openOnClick: false,
+          autolink: false,
+          // Only full addresses in pasted text: "main.py" is not a link
+          shouldAutoLink: (url) => /^https?:\/\//i.test(url),
+          HTMLAttributes: {
+            class: "text-primary underline underline-offset-2 cursor-text",
+          },
+        },
         codeBlock: {
           HTMLAttributes: {
             class:
@@ -847,12 +897,22 @@ export function MessageComposer({
           return true;
         }
 
+        // Without this, a new line would leave the code block
+        if (
+          event.key === "Enter" &&
+          event.shiftKey &&
+          view.state.selection.$from.parent.type.name === "codeBlock"
+        ) {
+          event.preventDefault();
+          view.dispatch(view.state.tr.insertText("\n").scrollIntoView());
+          return true;
+        }
+
         // Inside a list, a new line is a new bullet or number. On an empty one it ends the list.
         if (event.key === "Enter" && event.shiftKey) {
           const listItem = view.state.schema.nodes.listItem;
           if (
             listItem &&
-            view.state.selection.$from.parent.type.name !== "codeBlock" &&
             (splitListItem(listItem)(view.state, view.dispatch) ||
               liftListItem(listItem)(view.state, view.dispatch))
           ) {
@@ -1538,7 +1598,7 @@ export function MessageComposer({
   if (!isMember) {
     return (
       <div className="px-4 pb-3 pt-1 shrink-0">
-        <div className="max-w-[760px] mx-auto w-full p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-primary/35 flex items-center justify-between gap-3">
+        <div className="w-full p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-primary/35 flex items-center justify-between gap-3">
           <span className="text-[13px] text-[var(--text-secondary)]">
             You are previewing{" "}
             <strong className="text-[var(--text-primary)]">#{channelName}</strong>. Join to post
@@ -1559,7 +1619,7 @@ export function MessageComposer({
         <div
           role="status"
           data-testid="archived-channel-banner"
-          className="max-w-[760px] mx-auto w-full p-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[13px] text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2"
+          className="w-full p-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[13px] text-[var(--text-secondary)] flex flex-wrap items-center justify-between gap-2"
         >
           <div className="flex items-center gap-2">
             <Archive className="h-4 w-4 text-warning shrink-0" />
@@ -1581,7 +1641,7 @@ export function MessageComposer({
         <div
           role="status"
           data-testid="announcement-channel-banner"
-          className="max-w-[760px] mx-auto w-full p-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[13px] text-[var(--text-secondary)] flex items-center gap-2"
+          className="w-full p-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[13px] text-[var(--text-secondary)] flex items-center gap-2"
         >
           <span>📢 Only administrators and moderators can post in this announcement channel.</span>
         </div>
@@ -1595,7 +1655,7 @@ export function MessageComposer({
         <div
           role="status"
           data-testid="frozen-channel-banner"
-          className="max-w-[760px] mx-auto w-full p-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[13px] text-[var(--text-secondary)] flex items-center gap-2"
+          className="w-full p-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[13px] text-[var(--text-secondary)] flex items-center gap-2"
         >
           <span>🔒 This channel is currently frozen by a moderator.</span>
         </div>
@@ -1616,7 +1676,7 @@ export function MessageComposer({
         <div
           role="status"
           data-testid="timed-out-composer-banner"
-          className="max-w-[760px] mx-auto w-full p-3.5 rounded-xl border border-warning/40 bg-[var(--status-warning-soft)] text-[13px] text-warning flex items-center gap-2"
+          className="w-full p-3.5 rounded-xl border border-warning/40 bg-[var(--status-warning-soft)] text-[13px] text-warning flex items-center gap-2"
         >
           <span>
             🔇 You are timed out from sending messages and reactions until{" "}
@@ -1677,6 +1737,53 @@ export function MessageComposer({
     setEmojiPickerOpen(false);
   };
 
+  const openLinkForm = () => {
+    if (!editor) return;
+    if (linkForm) return setLinkForm(null);
+    const isEdit = editor.isActive("link");
+    if (isEdit) editor.commands.extendMarkRange("link");
+    const { from, to } = editor.state.selection;
+    setSelectionPopup((prev) => ({ ...prev, open: false }));
+    setEmojiPickerOpen(false);
+    setGifPickerOpen(false);
+    setLinkForm({
+      from,
+      to,
+      text: editor.state.doc.textBetween(from, to, " "),
+      url: isEdit ? String(editor.getAttributes("link").href ?? "") : "",
+    });
+  };
+
+  const closeLinkForm = () => {
+    setLinkForm(null);
+    editor?.commands.focus();
+  };
+
+  const applyLink = (text: string, href: string) => {
+    if (!editor || !linkForm) return;
+    const { from, to } = linkForm;
+    const chain = editor.chain().focus();
+    if (from !== to && text === linkForm.text.trim() && !editor.isActive("code")) {
+      // Same words: keeps their bold, italic and so on
+      chain.setTextSelection({ from, to }).setLink({ href }).setTextSelection(to).run();
+    } else {
+      chain
+        .insertContentAt(
+          { from, to },
+          { type: "text", text, marks: [{ type: "link", attrs: { href } }] },
+        )
+        .run();
+    }
+    setLinkForm(null);
+  };
+
+  const removeLink = () => {
+    if (!editor || !linkForm) return;
+    const { from, to } = linkForm;
+    editor.chain().focus().setTextSelection({ from, to }).unsetLink().setTextSelection(to).run();
+    setLinkForm(null);
+  };
+
   const applyHeadingStyle = (level: 0 | 1 | 2 | 3) => {
     if (!editor) return;
     if (level === 0) {
@@ -1704,7 +1811,7 @@ export function MessageComposer({
           : "px-2.5 sm:px-4 pb-2 sm:pb-3 pt-1 shrink-0 safe-area-bottom"
       }
     >
-      <div className="relative max-w-[760px] mx-auto w-full">
+      <div className="relative w-full">
         <div aria-live="polite">
           {typingSummary && (
             <div className="glass-card mb-2 inline-flex max-w-full items-center gap-2.5 rounded-2xl px-3.5 py-2 text-[13px] font-medium text-text">
@@ -1879,6 +1986,19 @@ export function MessageComposer({
                 </button>
               );
             })}
+          </div>
+        )}
+
+        {linkForm && (
+          // Outside the card: a blur inside the blurred card would not reach the messages behind
+          <div className="absolute bottom-full left-0 mb-2 z-30 max-w-full">
+            <LinkForm
+              initialText={linkForm.text}
+              initialUrl={linkForm.url}
+              onApply={applyLink}
+              onRemove={linkForm.url ? removeLink : undefined}
+              onClose={closeLinkForm}
+            />
           </div>
         )}
 
@@ -2150,7 +2270,7 @@ export function MessageComposer({
                   title="Bulleted list"
                   aria-pressed={editor.isActive("bulletList")}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => toggleBulletListSmart(editor)}
+                  onClick={() => toggleListSmart(editor)}
                   className={`h-7 min-w-7 px-1.5 rounded-lg text-[12px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
                     editor.isActive("bulletList")
                       ? "bg-[var(--accent-primary-soft)] text-primary"
@@ -2422,11 +2542,26 @@ export function MessageComposer({
                 </button>
                 <button
                   type="button"
+                  aria-label="Code block"
+                  title="Code block"
+                  aria-pressed={Boolean(editor?.isActive("codeBlock"))}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => toggleCodeBlockSmart(editor)}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    editor?.isActive("codeBlock")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <SquareCode className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
                   aria-label="Bulleted list"
                   title="Bulleted list"
                   aria-pressed={Boolean(editor?.isActive("bulletList"))}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => toggleBulletListSmart(editor)}
+                  onClick={() => toggleListSmart(editor)}
                   className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                     editor?.isActive("bulletList")
                       ? "bg-[var(--accent-primary-soft)] text-primary"
@@ -2434,6 +2569,40 @@ export function MessageComposer({
                   }`}
                 >
                   <List className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Numbered list"
+                  title="Numbered list"
+                  aria-pressed={Boolean(editor?.isActive("orderedList"))}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => toggleListSmart(editor, "orderedList")}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    editor?.isActive("orderedList")
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <ListOrdered className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Link"
+                  title="Link"
+                  aria-pressed={Boolean(editor?.isActive("link"))}
+                  data-link-toggle
+                  aria-expanded={linkForm !== null}
+                  // Code shows an address as it is typed
+                  disabled={Boolean(editor?.isActive("codeBlock"))}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={openLinkForm}
+                  className={`h-7 min-w-7 px-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    editor?.isActive("link") || linkForm
+                      ? "bg-[var(--accent-primary-soft)] text-primary"
+                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <Link2 className="h-3.5 w-3.5" />
                 </button>
               </div>
               {(isOneTimeView || ephemeralTtlSeconds) && (
@@ -2718,7 +2887,7 @@ export function MessageComposer({
                 title="Bulleted list"
                 aria-pressed={Boolean(editor?.isActive("bulletList"))}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => toggleBulletListSmart(editor)}
+                onClick={() => toggleListSmart(editor)}
                 className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
                   editor?.isActive("bulletList")
                     ? "bg-[var(--accent-primary-soft)] text-primary"

@@ -28,6 +28,8 @@ import {
 import { recordTenantAuditLog } from "../workspaces/audit.js";
 import { addSuperAdminsToPrivateChannelInTx } from "../workspaces/default-server.js";
 import { getFrozenChannelIds } from "./moderation-store.js";
+import { createStorageService } from "../storage/storage-service.js";
+import type { Redis } from "ioredis";
 import { channelEvents } from "../realtime/channel-events.js";
 import {
   CTRL_MEMBERSHIP_CHANNEL,
@@ -42,6 +44,13 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
   const { deps } = opts;
   const { db, valkey, config } = deps;
   const pool = db as unknown as Pool;
+  const storageService =
+    deps.storageService ??
+    createStorageService({
+      config,
+      storageDir: deps.storageDir,
+      valkey: valkey as unknown as Redis,
+    });
 
   const requireAuth = createRequireAuth(db, config.JWT_ACCESS_SECRET);
   const requireWorkspaceMember = createRequireWorkspaceMember(pool);
@@ -2231,10 +2240,10 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         });
       }
 
-      if (deps.storageService?.deleteObject && result.storageKeys.length > 0) {
+      if (storageService.deleteObject && result.storageKeys.length > 0) {
         await Promise.all(
           result.storageKeys.map((key) =>
-            deps.storageService!.deleteObject!(key).catch((err: unknown) => {
+            storageService.deleteObject!(key).catch((err: unknown) => {
               request.log.warn(
                 { err, storageKey: key, channelId },
                 "Failed to delete attachment object during channel deletion",

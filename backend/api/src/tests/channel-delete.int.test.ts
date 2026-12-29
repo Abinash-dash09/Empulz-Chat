@@ -363,4 +363,92 @@ describe("Channel Deletion Integration Tests (Migration 0048 + Restricted Runtim
       wsClient.close();
     }
   });
+
+  it("removes original and thumbnail files from default local storage when storageService is not injected", async () => {
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const tempStorageDir = await fs.mkdtemp(path.join(os.tmpdir(), "empulz-ch-del-"));
+    const localConfig = { ...config, STORAGE_DRIVER: "local" as const };
+    const defaultStorage = createStorageService({
+      config: localConfig,
+      storageDir: tempStorageDir,
+      valkey,
+    });
+    const customApp = await buildApp(
+      {
+        db: appPool,
+        valkey,
+        config: { ...localConfig },
+        storageDir: tempStorageDir,
+      },
+      { logger: false },
+    );
+    await customApp.ready();
+
+    try {
+      const owner = await createTestUser("real-storage@example.com", "Real Storage Owner");
+      await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.userId]);
+
+      const wsRes = await customApp.inject({
+        method: "POST",
+        url: "/api/v1/workspaces",
+        headers: authed(owner.token, true),
+        payload: { name: "Real Storage WS" },
+      });
+      const workspaceId = wsRes.json().workspace.id as string;
+
+      const chRes = await customApp.inject({
+        method: "POST",
+        url: `/api/v1/workspaces/${workspaceId}/channels`,
+        headers: authed(owner.token, true),
+        payload: { name: "files-room", type: "public" },
+      });
+      const roomId = chRes.json().channel.id as string;
+
+      const origKey = `${workspaceId}--orig1--photo.png`;
+      const thumbKey = `${workspaceId}--thumb1--photo.webp`;
+      await defaultStorage.writeObject!({
+        storageKey: origKey,
+        body: Buffer.from("original-bytes"),
+        mimeType: "image/png",
+        fileName: "photo.png",
+      });
+      await defaultStorage.writeObject!({
+        storageKey: thumbKey,
+        body: Buffer.from("thumb-bytes"),
+        mimeType: "image/webp",
+        fileName: "photo.webp",
+      });
+
+      const msgId = crypto.randomUUID();
+      await adminClient.query(
+        `INSERT INTO messages (id, workspace_id, channel_id, author_id, client_msg_id, body, seq)
+         VALUES ($1, $2, $3, $4, $5, 'with files', 2)`,
+        [msgId, workspaceId, roomId, owner.userId, crypto.randomUUID()],
+      );
+      await adminClient.query(
+        `INSERT INTO attachments (id, workspace_id, message_id, uploader_id, storage_key, thumbnail_storage_key, file_name, file_size, mime_type, status)
+         VALUES ($1, $2, $3, $4, $5, $6, 'photo.png', 14, 'image/png', 'ready')`,
+        [crypto.randomUUID(), workspaceId, msgId, owner.userId, origKey, thumbKey],
+      );
+
+      expect(await defaultStorage.fileExists(origKey)).toBe(true);
+      expect(await defaultStorage.fileExists(thumbKey)).toBe(true);
+
+      const delRes = await customApp.inject({
+        method: "DELETE",
+        url: `/api/v1/workspaces/${workspaceId}/channels/${roomId}`,
+        headers: authed(owner.token, true),
+        payload: { name: "files-room" },
+      });
+      expect(delRes.statusCode).toBe(204);
+
+      expect(await defaultStorage.fileExists(origKey)).toBe(false);
+      expect(await defaultStorage.fileExists(thumbKey)).toBe(false);
+    } finally {
+      await customApp.close();
+      await fs.rm(tempStorageDir, { recursive: true, force: true });
+    }
+  });
 });

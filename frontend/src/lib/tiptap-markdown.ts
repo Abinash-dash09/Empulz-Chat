@@ -1,4 +1,5 @@
 import type { JSONContent } from "@tiptap/react";
+import { toSafeHttpUrl } from "./markdown-lite";
 
 function serializeInlineMarks(node: JSONContent): string {
   if (node.type === "hardBreak") {
@@ -6,11 +7,19 @@ function serializeInlineMarks(node: JSONContent): string {
   }
   if (node.type === "mention") {
     const id = typeof node.attrs?.id === "string" ? node.attrs.id : "";
+    let out: string;
     if (id.startsWith("channel:")) {
-      return `<#${id.slice("channel:".length)}>`;
+      out = `<#${id.slice("channel:".length)}>`;
+    } else {
+      const label = (node.attrs?.label as string | undefined) ?? id;
+      out = `@${label}`;
     }
-    const label = (node.attrs?.label as string | undefined) ?? id;
-    return `@${label}`;
+    const marks = node.marks ?? [];
+    if (marks.some((m) => m.type === "bold")) out = `**${out}**`;
+    if (marks.some((m) => m.type === "italic")) out = `*${out}*`;
+    if (marks.some((m) => m.type === "underline")) out = `<u>${out}</u>`;
+    if (marks.some((m) => m.type === "strike")) out = `~${out}~`;
+    return out;
   }
   if (node.type !== "text") {
     return (node.content ?? []).map(serializeInlineMarks).join("");
@@ -22,6 +31,13 @@ function serializeInlineMarks(node: JSONContent): string {
   if (hasCode) {
     text = `\`${text}\``;
   } else {
+    const href = toSafeHttpUrl(String(marks.find((m) => m.type === "link")?.attrs?.href ?? ""));
+    // A bare address is a link by itself
+    if (href && text !== href && `${text}/` !== href) {
+      // Characters that would end the label or the address early
+      const label = text.replace(/\[/g, "(").replace(/\]/g, ")").replace(/\n/g, " ");
+      text = `[${label}](${href.replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
+    }
     if (marks.some((m) => m.type === "bold")) {
       text = `**${text}**`;
     }
@@ -49,6 +65,7 @@ function serializeBlock(node: JSONContent): string {
       return (node.content ?? []).map(serializeInlineMarks).join("");
     case "codeBlock": {
       const code = (node.content ?? []).map((n) => n.text ?? "").join("");
+      if (!code.trim()) return "";
       const lang = typeof node.attrs?.language === "string" ? node.attrs.language : "";
       return `\`\`\`${lang}\n${code}\n\`\`\``;
     }
@@ -68,10 +85,8 @@ function serializeBlock(node: JSONContent): string {
         .join("\n");
     case "orderedList":
       return (node.content ?? [])
-        .flatMap((item, idx) => {
-          const text = (item.content ?? []).map(serializeBlock).join("\n");
-          return text.split("\n").map((line, subIdx) => `${idx + subIdx + 1}. ${line}`);
-        })
+        .flatMap((item) => (item.content ?? []).map(serializeBlock).join("\n").split("\n"))
+        .map((line, idx) => `${idx + 1}. ${line}`)
         .join("\n");
     default:
       return (node.content ?? []).map(serializeBlock).join("\n");
@@ -85,21 +100,25 @@ export function serializeTipTapToMarkdown(doc: JSONContent | null | undefined): 
   return doc.content.map(serializeBlock).join("\n");
 }
 
+type Mark = NonNullable<JSONContent["marks"]>[number];
+
 function parseInlineMarkdown(
   text: string,
   resolveChannelName?: (channelId: string) => string | null | undefined,
+  outer: Mark[] = [],
 ): JSONContent[] {
   if (!text) return [];
   const nodes: JSONContent[] = [];
+  const pushText = (value: string, marks: Mark[] = outer) => {
+    if (value) nodes.push({ type: "text", text: value, ...(marks.length > 0 ? { marks } : {}) });
+  };
   const pattern =
-    /(<#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>|\*\*[^*]+\*\*|\*[^*]+\*|<u>[^<]+<\/u>|~[^~]+~|`[^`]+`)/gi;
+    /(<#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>|\[[^\]\n]+\]\([^)\s]+\)|\*\*[^*]+\*\*|\*[^*]+\*|<u>[^<]+<\/u>|~[^~]+~|`[^`]+`)/gi;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
   while ((match = pattern.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      nodes.push({ type: "text", text: text.slice(lastIndex, match.index) });
-    }
+    pushText(text.slice(lastIndex, match.index));
     const token = match[0];
     if (token.startsWith("<#") && token.endsWith(">")) {
       const channelId = match[2]!;
@@ -110,24 +129,48 @@ function parseInlineMarkdown(
           id: `channel:${channelId}`,
           label: resolvedName ? `#${resolvedName}` : "#private-channel",
         },
+        ...(outer.length > 0 ? { marks: outer } : {}),
       });
+    } else if (token.startsWith("[")) {
+      const [, label = "", address = ""] = /^\[(.+)\]\((.+)\)$/.exec(token) ?? [];
+      const href = toSafeHttpUrl(address);
+      if (href) pushText(label, [...outer, { type: "link", attrs: { href } }]);
+      else pushText(token);
     } else if (token.startsWith("**") && token.endsWith("**")) {
-      nodes.push({ type: "text", text: token.slice(2, -2), marks: [{ type: "bold" }] });
+      nodes.push(
+        ...parseInlineMarkdown(token.slice(2, -2), resolveChannelName, [
+          ...outer,
+          { type: "bold" },
+        ]),
+      );
     } else if (token.startsWith("*") && token.endsWith("*")) {
-      nodes.push({ type: "text", text: token.slice(1, -1), marks: [{ type: "italic" }] });
+      nodes.push(
+        ...parseInlineMarkdown(token.slice(1, -1), resolveChannelName, [
+          ...outer,
+          { type: "italic" },
+        ]),
+      );
     } else if (token.startsWith("<u>") && token.endsWith("</u>")) {
-      nodes.push({ type: "text", text: token.slice(3, -4), marks: [{ type: "underline" }] });
+      nodes.push(
+        ...parseInlineMarkdown(token.slice(3, -4), resolveChannelName, [
+          ...outer,
+          { type: "underline" },
+        ]),
+      );
     } else if (token.startsWith("~") && token.endsWith("~")) {
-      nodes.push({ type: "text", text: token.slice(1, -1), marks: [{ type: "strike" }] });
-    } else if (token.startsWith("`") && token.endsWith("`")) {
-      nodes.push({ type: "text", text: token.slice(1, -1), marks: [{ type: "code" }] });
+      nodes.push(
+        ...parseInlineMarkdown(token.slice(1, -1), resolveChannelName, [
+          ...outer,
+          { type: "strike" },
+        ]),
+      );
+    } else {
+      pushText(token.slice(1, -1), [{ type: "code" }]);
     }
     lastIndex = match.index + token.length;
   }
 
-  if (lastIndex < text.length) {
-    nodes.push({ type: "text", text: text.slice(lastIndex) });
-  }
+  pushText(text.slice(lastIndex));
   return nodes;
 }
 
@@ -159,7 +202,8 @@ export function parseMarkdownToTipTapContent(
       blocks.push({
         type: "codeBlock",
         ...(lang ? { attrs: { language: lang } } : {}),
-        content: codeLines.length > 0 ? [{ type: "text", text: codeLines.join("\n") }] : [],
+        // Empty text nodes are not allowed
+        content: codeLines.join("\n") ? [{ type: "text", text: codeLines.join("\n") }] : [],
       });
       continue;
     }

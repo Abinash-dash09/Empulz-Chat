@@ -86,18 +86,9 @@ export function PinnedMessagesDrawer({
   });
 
   const handleJumpToMessage = (messageId: string) => {
-    const el = document.querySelector(`[data-message-id="${messageId}"]`);
-    if (el && typeof el.scrollIntoView === "function") {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      triggerJumpHighlight(messageId);
-      window.setTimeout(() => {
-        if (useUiStore.getState().highlightedMessageId === messageId) {
-          triggerJumpHighlight(null);
-        }
-      }, 2400);
-      return;
-    }
-    showToast("Message is outside the currently loaded message window");
+    triggerJumpHighlight(messageId);
+    // On small screens this drawer covers the chat
+    if (window.matchMedia?.("(max-width: 1023px)").matches) onClose();
   };
 
   const handleUnpin = async (messageId: string) => {

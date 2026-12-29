@@ -57,6 +57,7 @@ import {
   setWorkspacePresenceSnapshot,
   subscribeRealtimeWorkspace,
   unsubscribeRealtimeWorkspace,
+  wasChannelRecentlyDeleted,
 } from "../stores/realtime";
 
 export function WorkspaceShell() {
@@ -407,7 +408,9 @@ export function WorkspaceShell() {
           showToast("You no longer have access to that workspace", "error");
           navigate("/", { replace: true });
         } else if (err.statusCode === 404) {
-          showToast("Channel not found or you are not a member", "error");
+          if (!wasChannelRecentlyDeleted(channelId)) {
+            showToast("Channel not found or you are not a member", "error");
+          }
           navigate(`/w/${workspaceId}`, { replace: true });
         }
       }
