@@ -1510,6 +1510,9 @@ export function ChannelArea({
                           await queryClient.invalidateQueries({
                             queryKey: ["workspace", workspaceId, "unreads"],
                           });
+                          await queryClient.invalidateQueries({
+                            queryKey: workspaceKeys.channels(workspaceId),
+                          });
                         } catch (err) {
                           showToast(
                             err instanceof Error ? err.message : "Could not mark message as unread",

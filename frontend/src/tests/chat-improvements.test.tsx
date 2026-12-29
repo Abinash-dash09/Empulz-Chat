@@ -6,7 +6,11 @@ import { MessageComposer } from "../components/messages/message-composer";
 import { MessageList } from "../components/messages/message-list";
 import { MessagePopups } from "../components/messages/message-popups";
 import type { MessageDto } from "../lib/message-cache";
-import { getMessagePreview, showIncomingMessagePopup } from "../lib/message-popup";
+import {
+  getMessagePreview,
+  playMentionInThreadSound,
+  showIncomingMessagePopup,
+} from "../lib/message-popup";
 import { queryClient } from "../lib/query-client";
 import { workspaceKeys } from "../lib/workspace-api";
 import { usePointerMotion } from "../hooks/usePointerMotion";
@@ -98,6 +102,29 @@ describe("New message popup", () => {
     expect(useUiStore.getState().messagePopups).toHaveLength(0);
     await showIncomingMessagePopup("ws-1", "ch-1", { ...message, mentions: ["u-1"] }, "u-1");
     expect(useUiStore.getState().messagePopups).toHaveLength(1);
+  });
+
+  it("plays one sound for a message, another for a mention, and none when muted", async () => {
+    const played: string[] = [];
+    vi.stubGlobal(
+      "Audio",
+      class {
+        constructor(private src: string) {}
+        play() {
+          played.push(this.src.includes("mention") ? "mention" : "message");
+          return Promise.reject(new Error("blocked by the browser"));
+        }
+      },
+    );
+    queryClient.setQueryData(prefKey, { level: "all", mutedUntil: null });
+    await showIncomingMessagePopup("ws-1", "ch-1", message, "u-1");
+    await showIncomingMessagePopup("ws-1", "ch-1", { ...message, mentions: ["u-1"] }, "u-1");
+    await playMentionInThreadSound("ws-1", "ch-1");
+    queryClient.setQueryData(prefKey, { level: "muted", mutedUntil: null });
+    await showIncomingMessagePopup("ws-1", "ch-1", { ...message, mentions: ["u-1"] }, "u-1");
+    await playMentionInThreadSound("ws-1", "ch-1");
+    vi.unstubAllGlobals();
+    expect(played).toEqual(["message", "mention", "mention"]);
   });
 
   it("never reveals a one-time message", () => {

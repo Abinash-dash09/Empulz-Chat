@@ -9,6 +9,7 @@ import {
   updateChannelSchema,
   addChannelMemberSchema,
   createDmSchema,
+  reorderChannelsSchema,
   z,
 } from "@empulz/shared";
 import type { AppDependencies } from "../app.js";
@@ -384,6 +385,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                c.last_message_at,
                my_m.last_read_message_id,
                my_m.unread_mention_count,
+               unread.cnt AS unread_count,
                (my_m.user_id IS NOT NULL) AS is_member,
                dm_other.other_user_id,
                dm_other.other_user_display_name
@@ -408,6 +410,20 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                  )
                LIMIT 1
              ) dm_other ON c.type = 'dm' AND c.is_group_dm = false
+             LEFT JOIN LATERAL (
+               SELECT COUNT(*)::int AS cnt
+               FROM (
+                 SELECT 1
+                 FROM messages m
+                 WHERE m.channel_id = c.id
+                   AND my_m.user_id IS NOT NULL
+                   AND m.parent_id IS NULL
+                   AND m.kind = 'user'
+                   AND m.deleted_at IS NULL
+                   AND (my_m.last_read_message_id IS NULL OR m.id > my_m.last_read_message_id)
+                 LIMIT 100
+               ) capped
+             ) unread ON true
              WHERE c.workspace_id = app_current_workspace_id()
                AND (
                  (c.type = 'public' AND (c.archived_at IS NULL OR my_m.user_id IS NOT NULL))
@@ -451,6 +467,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             last_message_at: Date | null;
             last_read_message_id: string | null;
             unread_mention_count: number | null;
+            unread_count: number;
             is_member: boolean;
             other_user_id: string | null;
             other_user_display_name: string | null;
@@ -533,6 +550,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               isMember &&
               row.last_message_id !== null &&
               (row.last_read_message_id === null || row.last_message_id > row.last_read_message_id);
+            const unreadCount = hasUnread ? row.unread_count : 0;
             const mentionCount = isMember ? Number(row.unread_mention_count ?? 0) : 0;
 
             if (row.type === "dm") {
@@ -550,6 +568,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                   lastMessageAt: row.last_message_at,
                   lastReadMessageId: row.last_read_message_id,
                   hasUnread,
+                  unreadCount,
                   mentionCount,
                   isMember: true,
                   members: groupMembersMap.get(row.id) ?? [],
@@ -566,6 +585,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                 lastMessageAt: row.last_message_at,
                 lastReadMessageId: row.last_read_message_id,
                 hasUnread,
+                unreadCount,
                 mentionCount,
                 isMember: true,
                 otherUser: row.other_user_id
@@ -584,6 +604,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                 name: row.name,
                 categoryId: row.category_id ?? null,
                 isListed: true,
+                position: Number(row.position ?? 0),
                 isMember: false,
               };
             }
@@ -609,6 +630,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               lastMessageAt: row.last_message_at,
               lastReadMessageId: isMember ? row.last_read_message_id : null,
               hasUnread,
+              unreadCount,
               mentionCount,
               isMember,
             };
@@ -1561,6 +1583,85 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
       }
 
       return reply.status(200).send(result);
+    },
+  );
+
+  // PUT /workspaces/:workspaceId/channels/order
+  fastify.put(
+    "/workspaces/:workspaceId/channels/order",
+    {
+      ...openApiDoc({
+        tags: ["Channels"],
+        summary: "Set the sidebar order of channels for everyone (admin only)",
+        bearerAuth: true,
+        params: workspaceIdParamSchema,
+        body: reorderChannelsSchema,
+        response: { 200: genericOkSchema },
+      }),
+      preHandler: [requireAuth, requireWorkspaceMember],
+    },
+    async (request, reply) => {
+      const { workspaceId, role: workspaceRole } = request.membership!;
+      const principal = request.principal!;
+
+      if (!hasRole(workspaceRole, "admin")) {
+        return reply.status(403).send({
+          error: {
+            code: "FORBIDDEN",
+            message: "Only workspace admins can reorder channels",
+            requestId: request.id,
+          },
+        });
+      }
+
+      const { channelIds } = reorderChannelsSchema.parse(request.body);
+
+      const found = await withTenantContext(
+        pool,
+        { workspaceId, userId: principal.userId },
+        async (_tx, client) => {
+          const known = await client.query(
+            `SELECT 1 FROM channels
+             WHERE workspace_id = $1 AND type <> 'dm' AND id = ANY($2::uuid[])`,
+            [workspaceId, channelIds],
+          );
+          if (known.rows.length !== channelIds.length) return false;
+
+          // Starts at 1: a new channel has position 0, which the sidebar shows last
+          await client.query(
+            `UPDATE channels c
+             SET position = o.ord
+             FROM unnest($2::uuid[]) WITH ORDINALITY AS o(id, ord)
+             WHERE c.id = o.id AND c.workspace_id = $1`,
+            [workspaceId, channelIds],
+          );
+          await recordTenantAuditLog(client, {
+            workspaceId,
+            actorId: principal.userId,
+            actorType: "user",
+            action: "channel.updated",
+            metadata: { order: channelIds },
+            ipAddress: request.ip,
+            userAgent: request.headers["user-agent"],
+          });
+          return true;
+        },
+      );
+
+      if (!found) {
+        return reply.status(404).send({
+          error: { code: "NOT_FOUND", message: "Channel not found", requestId: request.id },
+        });
+      }
+
+      // Clients already reload the whole channel list on this event
+      await publishWorkspaceEvent(
+        valkey,
+        { type: "category.updated", workspaceId, data: {} },
+        request.log,
+      );
+
+      return reply.status(200).send({ ok: true });
     },
   );
 

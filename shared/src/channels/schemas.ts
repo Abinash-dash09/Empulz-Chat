@@ -112,6 +112,17 @@ export const updateChannelSchema = z
   })
   .strict();
 
+/** The channels of one sidebar group, in their new order. */
+export const reorderChannelsSchema = z
+  .object({
+    channelIds: z
+      .array(z.string().uuid("Invalid channel ID"))
+      .min(1)
+      .max(500)
+      .refine((ids) => new Set(ids).size === ids.length, "Duplicate channel ID"),
+  })
+  .strict();
+
 export const deleteChannelSchema = z
   .object({
     name: z.string().min(1, "Channel name is required").max(80, "Channel name too long"),
@@ -139,6 +150,7 @@ export const sharedChannelDtoSchema = z.object({
   createdAt: z.string(),
   isMember: z.boolean().optional(),
   hasUnread: z.boolean().optional(),
+  unreadCount: z.number().int().optional(),
   mentionCount: z.number().int().optional(),
 });
 export type SharedChannelDto = z.infer<typeof sharedChannelDtoSchema>;

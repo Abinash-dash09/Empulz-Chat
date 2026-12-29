@@ -553,6 +553,7 @@ export const channelDtoSchema = z.object({
   createdAt: z.string(),
   isMember: z.boolean().optional(),
   hasUnread: z.boolean().optional(),
+  unreadCount: z.number().int().optional(),
   mentionCount: z.number().int().optional(),
 });
 

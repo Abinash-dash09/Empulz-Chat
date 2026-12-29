@@ -351,6 +351,13 @@
       "when": 1798284600000,
       "tag": "0049_backfill_public_and_team_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798371000000,
+      "tag": "0050_archive_unused_default_channels",
+      "breakpoints": true
     }
   ]
 }
