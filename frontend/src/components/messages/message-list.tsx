@@ -25,10 +25,10 @@ import {
 } from "lucide-react";
 import { Button } from "../ui/button";
 import {
+  collectMessagePhotos,
   ImageLightbox,
   MessageAttachments,
   sanitizeAttachmentUrl,
-  type ImagePreview,
 } from "./message-attachments";
 export { formatAttachmentSize, sanitizeAttachmentUrl } from "./message-attachments";
 import { PollCard } from "./poll-card";
@@ -47,6 +47,7 @@ import {
 import { getAvatarTone } from "../../lib/avatar-colors";
 import type { MentionTarget } from "../../lib/markdown-lite";
 import type { WorkspaceMemberDto } from "../../lib/workspace-api";
+import { useHiddenMessagesStore } from "../../stores/hidden-messages";
 import { useRealtimeStore } from "../../stores/realtime";
 import { useUiStore } from "../../stores/ui";
 import { PresenceDot } from "../workspace/presence-dot";
@@ -287,7 +288,21 @@ export function MessageList({
 
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [imagePreview, setImagePreview] = useState<ImagePreview | null>(null);
+  const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
+  const [isSearchingOlderPhoto, setIsSearchingOlderPhoto] = useState(false);
+  const [olderPhotoTick, setOlderPhotoTick] = useState(0);
+  const olderPhotoSearchRef = useRef<{
+    targetId: string;
+    prevOldestMsgId: string | null;
+    inFlight: boolean;
+  } | null>(null);
+  const hiddenIds = useHiddenMessagesStore((s) => s.byUser[currentUserId]);
+  const chatPhotos = useMemo(
+    () => collectMessagePhotos(messages, hiddenIds),
+    [messages, hiddenIds],
+  );
+  const activePhotoId =
+    openPhotoId && chatPhotos.some((p) => p.id === openPhotoId) ? openPhotoId : null;
   const [mentionProfileUserId, setMentionProfileUserId] = useState<string | null>(null);
   const [editHistoryMsg, setEditHistoryMsg] = useState<CachedMessage | null>(null);
   const [editHistoryItems, setEditHistoryItems] = useState<MessageEditDto[]>([]);
@@ -638,6 +653,58 @@ export function MessageList({
       prependAnchorRef.current = null;
     }
   };
+
+  const triggerLoadOlderForPhoto = () => {
+    if (!activePhotoId || !hasMore || isLoadingOlder || olderPhotoSearchRef.current?.inFlight) {
+      return;
+    }
+    olderPhotoSearchRef.current = {
+      targetId: activePhotoId,
+      prevOldestMsgId: messages[0]?.id ?? null,
+      inFlight: true,
+    };
+    setIsSearchingOlderPhoto(true);
+    void handleLoadOlderClick().finally(() => {
+      if (olderPhotoSearchRef.current) {
+        olderPhotoSearchRef.current.inFlight = false;
+      }
+      setOlderPhotoTick((t) => t + 1);
+    });
+  };
+
+  useEffect(() => {
+    const attempt = olderPhotoSearchRef.current;
+    if (!attempt || attempt.inFlight) return;
+    if (!activePhotoId || activePhotoId !== attempt.targetId) {
+      olderPhotoSearchRef.current = null;
+      queueMicrotask(() => setIsSearchingOlderPhoto(false));
+      return;
+    }
+    const idx = chatPhotos.findIndex((p) => p.id === activePhotoId);
+    if (idx > 0) {
+      olderPhotoSearchRef.current = null;
+      const olderPhoto = chatPhotos[idx - 1]!;
+      queueMicrotask(() => {
+        setIsSearchingOlderPhoto(false);
+        setOpenPhotoId(olderPhoto.id);
+      });
+      return;
+    }
+    const currentOldestId = messages[0]?.id ?? null;
+    if (!hasMore || currentOldestId === attempt.prevOldestMsgId) {
+      olderPhotoSearchRef.current = null;
+      queueMicrotask(() => setIsSearchingOlderPhoto(false));
+      return;
+    }
+    attempt.prevOldestMsgId = currentOldestId;
+    attempt.inFlight = true;
+    void handleLoadOlderClick().finally(() => {
+      if (olderPhotoSearchRef.current) {
+        olderPhotoSearchRef.current.inFlight = false;
+      }
+      setOlderPhotoTick((t) => t + 1);
+    });
+  }, [olderPhotoTick, activePhotoId, chatPhotos, hasMore, messages]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reactorsMsg = reactorsOf && messages.find((m) => m.id === reactorsOf.messageId);
 
@@ -1205,7 +1272,7 @@ export function MessageList({
                                 attachments={msg.attachments}
                                 workspaceId={workspaceId}
                                 hasText={splitTextAndGif(msg.body).text.trim().length > 0}
-                                onPreviewImage={setImagePreview}
+                                onPreviewImage={(preview) => setOpenPhotoId(preview.startId)}
                               />
                             )}
 
@@ -1473,11 +1540,20 @@ export function MessageList({
         </DialogContent>
       </Dialog>
 
-      {imagePreview && (
+      {activePhotoId && (
         <ImageLightbox
-          {...imagePreview}
+          images={chatPhotos}
+          currentId={activePhotoId}
+          onSelectId={setOpenPhotoId}
+          hasMoreOlder={hasMore}
+          isLoadingOlder={isSearchingOlderPhoto || isLoadingOlder}
+          onLoadOlder={triggerLoadOlderForPhoto}
           workspaceId={workspaceId}
-          onClose={() => setImagePreview(null)}
+          onClose={() => {
+            olderPhotoSearchRef.current = null;
+            setIsSearchingOlderPhoto(false);
+            setOpenPhotoId(null);
+          }}
         />
       )}
 
