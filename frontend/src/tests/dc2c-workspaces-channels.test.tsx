@@ -767,7 +767,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       });
     });
 
-    it("shows locked non-member channels in sidebar with toast and blocks direct URL access", async () => {
+    it("treats the URL of a hidden channel like one that does not exist", async () => {
       const channels: ChannelDto[] = [
         {
           id: "c-gen",
@@ -805,6 +805,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
 
       renderWithQuery(
         <MemoryRouter initialEntries={["/w/ws-1/c/c-locked"]}>
+          <LocationProbe />
           <Routes>
             <Route path="/w/:workspaceId" element={<WorkspaceShell />} />
             <Route path="/w/:workspaceId/c/:channelId" element={<WorkspaceShell />} />
@@ -819,6 +820,11 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       });
       expect(screen.queryByText(/ask an admin for access/i)).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /techies/i })).not.toBeInTheDocument();
+
+      // Each redirect mounts the shell again, so wait for the last one before using the page
+      await waitFor(() => {
+        expect(screen.getByTestId("location-probe")).toHaveTextContent("/w/ws-1/c/c-gen");
+      });
 
       const tour = await screen.findByRole("region", { name: /quick start tour/i });
       expect(tour.textContent?.toLowerCase()).not.toMatch(
