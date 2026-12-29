@@ -1,11 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Hash, Loader2, Lock, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import {
   createOrGetDm,
-  joinChannel,
-  listChannels,
   workspaceKeys,
   type ChannelDto,
   type DmChannelDto,
@@ -22,7 +20,6 @@ interface QuickSwitcherModalProps {
   workspaceId: string;
   currentUserId: string;
   joinedChannels: ChannelDto[];
-  browseableChannels?: PublicOrPrivateChannelDto[];
   members: WorkspaceMemberDto[];
   onSelectChannel: (channelId: string) => void;
 }
@@ -31,11 +28,6 @@ type QuickSwitcherItem =
   | {
       key: string;
       section: "channels";
-      channel: PublicOrPrivateChannelDto;
-    }
-  | {
-      key: string;
-      section: "browse";
       channel: PublicOrPrivateChannelDto;
     }
   | {
@@ -81,7 +73,6 @@ export function QuickSwitcherModal({
   workspaceId,
   currentUserId,
   joinedChannels,
-  browseableChannels,
   members,
   onSelectChannel,
 }: QuickSwitcherModalProps) {
@@ -93,13 +84,6 @@ export function QuickSwitcherModal({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [activatingKey, setActivatingKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const channelsRefreshQuery = useQuery({
-    queryKey: workspaceKeys.channels(workspaceId),
-    queryFn: () => listChannels(workspaceId),
-    enabled: Boolean(open && workspaceId && !browseableChannels),
-    retry: false,
-  });
 
   useEffect(() => {
     if (!open) return;
@@ -122,25 +106,6 @@ export function QuickSwitcherModal({
         channel,
       }));
   }, [joinedChannels, query]);
-
-  const browseItems = useMemo<QuickSwitcherItem[]>(() => {
-    const joinedIds = new Set(joinedChannels.map((c) => c.id));
-    const sourceUnjoined =
-      browseableChannels ??
-      (channelsRefreshQuery.data ?? []).filter(
-        (ch): ch is PublicOrPrivateChannelDto =>
-          ch.type === "public" && !ch.isMember && !ch.archivedAt,
-      );
-
-    return sourceUnjoined
-      .filter((ch) => !joinedIds.has(ch.id) && !ch.archivedAt)
-      .filter((ch) => matchesSearch(`${ch.name} ${ch.topic ?? ""}`, query))
-      .map((channel) => ({
-        key: `browse:${channel.id}`,
-        section: "browse",
-        channel,
-      }));
-  }, [browseableChannels, channelsRefreshQuery.data, joinedChannels, query]);
 
   const dmAndMemberItems = useMemo<QuickSwitcherItem[]>(() => {
     const memberById = new Map(members.map((m) => [m.id, m]));
@@ -192,8 +157,8 @@ export function QuickSwitcherModal({
   }, [currentUserId, joinedChannels, members, query]);
 
   const flattenedItems = useMemo(
-    () => [...channelItems, ...browseItems, ...dmAndMemberItems],
-    [channelItems, browseItems, dmAndMemberItems],
+    () => [...channelItems, ...dmAndMemberItems],
+    [channelItems, dmAndMemberItems],
   );
 
   const safeHighlightIndex =
@@ -205,21 +170,6 @@ export function QuickSwitcherModal({
     if (item.section === "channels") {
       onSelectChannel(item.channel.id);
       onOpenChange(false);
-      return;
-    }
-
-    if (item.section === "browse") {
-      setActivatingKey(item.key);
-      try {
-        await joinChannel(workspaceId, item.channel.id);
-        await queryClient.invalidateQueries({ queryKey: workspaceKeys.channels(workspaceId) });
-        onSelectChannel(item.channel.id);
-        onOpenChange(false);
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : "Failed to join channel", "error");
-      } finally {
-        setActivatingKey(null);
-      }
       return;
     }
 
@@ -369,48 +319,6 @@ export function QuickSwitcherModal({
                           {ch.hasUnread && mentionCount === 0 && (
                             <span className="h-2 w-2 rounded-full bg-primary" aria-label="Unread" />
                           )}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {browseItems.length > 0 && (
-                <div className="space-y-1">
-                  <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Browse Public Channels
-                  </div>
-                  {browseItems.map((item) => {
-                    if (item.section !== "browse") return null;
-                    const idx = indexMap.get(item.key) ?? -1;
-                    const isHighlighted = idx === safeHighlightIndex;
-                    const ch = item.channel;
-                    const isBusy = activatingKey === item.key;
-
-                    return (
-                      <button
-                        key={item.key}
-                        id={`qs-option-${item.key}`}
-                        type="button"
-                        role="option"
-                        aria-selected={isHighlighted}
-                        disabled={Boolean(activatingKey)}
-                        onMouseEnter={() => setHighlightedIndex(idx)}
-                        onClick={() => void activateItem(item)}
-                        className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13.5px] text-left transition-colors cursor-pointer border ${
-                          isHighlighted
-                            ? "bg-[var(--bg-active)] border-primary/40 text-text"
-                            : "border-transparent text-text hover:bg-[var(--bg-hover)]"
-                        }`}
-                      >
-                        <span className="flex items-center gap-2 min-w-0">
-                          <Hash className="h-4 w-4 text-muted shrink-0" />
-                          <span className="truncate font-medium">{ch.name}</span>
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-background border border-[var(--border-hairline)] text-[11px] font-medium text-primary shrink-0 inline-flex items-center gap-1">
-                          {isBusy && <Loader2 className="h-3 w-3 animate-spin" />}
-                          Join
                         </span>
                       </button>
                     );

@@ -379,11 +379,10 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
     });
     const unjoinedPublicId = pubRes.json().channel.id as string;
 
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/channels/${unjoinedPublicId}/leave`,
-      headers: authed(member.token),
-    });
+    await adminClient.query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [
+      unjoinedPublicId,
+      member.userId,
+    ]);
 
     const privRes = await app.inject({
       method: "POST",
@@ -459,6 +458,24 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
       payload: { name: "live-room", type: "public" },
     });
     const liveChId = pubRes.json().channel.id as string;
+    await adminClient.query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [
+      liveChId,
+      member.userId,
+    ]);
+
+    const privLiveRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels`,
+      headers: authed(owner.token, true),
+      payload: { name: "live-priv", type: "private" },
+    });
+    const livePrivId = privLiveRes.json().channel.id as string;
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${livePrivId}/members`,
+      headers: authed(owner.token, true),
+      payload: { userId: member.userId },
+    });
 
     const memberSock = await connectAndAuth(member.token);
     memberSock.sendJson({ type: "subscribe", workspaceId });
@@ -483,17 +500,17 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
       (m) => m.type === "message.created" && (m.data as { body?: string }).body === "Welcome live!",
     );
 
-    // 2. Member leaves live-room -> channel.member_removed stops delivery immediately
+    // 2. Admin removes member from private live-priv -> channel.member_removed stops delivery immediately
     await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/channels/${liveChId}/leave`,
-      headers: authed(member.token),
+      method: "DELETE",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${livePrivId}/members/${member.userId}`,
+      headers: authed(owner.token),
     });
     await new Promise((r) => setTimeout(r, 80));
 
     await app.inject({
       method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/channels/${liveChId}/messages`,
+      url: `/api/v1/workspaces/${workspaceId}/channels/${livePrivId}/messages`,
       headers: authed(owner.token, true),
       payload: { clientMsgId: crypto.randomUUID(), body: "After leave" },
     });

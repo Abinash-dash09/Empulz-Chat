@@ -225,7 +225,7 @@ describe("Part 3: Superadmin Private Channels, Read Receipts, Long File Names, E
       headers: authed(boss2.token, true),
       payload: {},
     });
-    expect(leaveAttempt.statusCode).toBe(403);
+    expect(leaveAttempt.statusCode).toBe(404);
   });
 
   it("2. returns accurate read receipts for read, unread, late joiner, and DM, and 404 for non-member or superadmin on someone else's DM", async () => {

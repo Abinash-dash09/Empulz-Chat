@@ -9,7 +9,6 @@ import {
   Clock,
   Loader2,
   Lock,
-  LogOut,
   Menu,
   MessageSquare,
   MoreHorizontal,
@@ -83,7 +82,6 @@ import {
   createOrGetDm,
   deleteChannel,
   joinChannel,
-  leaveChannel,
   listSavedMessages,
   listWorkspaceMembers,
   saveMessage,
@@ -203,7 +201,6 @@ export function ChannelArea({
   );
   const [isArchiving, setIsArchiving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [isLeaving, setIsLeaving] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
 
@@ -465,21 +462,6 @@ export function ChannelArea({
       showToast(err instanceof Error ? err.message : "Failed to update topic", "error");
     } finally {
       setIsSavingTopic(false);
-    }
-  };
-
-  const handleLeaveChannel = async () => {
-    if (isDm || isGeneral || isLeaving) return;
-    setIsLeaving(true);
-    try {
-      await leaveChannel(workspaceId, channel.id);
-      await queryClient.invalidateQueries({ queryKey: workspaceKeys.channels(workspaceId) });
-      showToast(`Left #${channel.name}`);
-      navigate(`/w/${workspaceId}`, { replace: true });
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to leave channel", "error");
-    } finally {
-      setIsLeaving(false);
     }
   };
 
@@ -1308,21 +1290,6 @@ export function ChannelArea({
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           <span>Delete channel</span>
-                        </button>
-                      )}
-                      {!isDm && !isGeneral && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          disabled={isLeaving}
-                          onClick={() => {
-                            setSettingsMenuOpen(false);
-                            void handleLeaveChannel();
-                          }}
-                          className="w-full flex items-center gap-2 text-left px-3 py-1.5 rounded-[var(--radius-row)] hover:bg-[var(--status-danger-soft)] text-danger cursor-pointer disabled:opacity-50"
-                        >
-                          <LogOut className="h-3.5 w-3.5" />
-                          <span>Leave Channel</span>
                         </button>
                       )}
                     </div>

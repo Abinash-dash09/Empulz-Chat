@@ -21,6 +21,7 @@ import {
   Shield,
   ShieldPlus,
   SidebarOpen,
+  Trash2,
   Users,
   Video,
   X,
@@ -39,7 +40,7 @@ import {
   createChannel,
   createOrGetDm,
   createRoleRequest,
-  joinChannel,
+  deleteChannelCategory,
   listChannelCategories,
   listRoles,
   listWorkspaceMembers,
@@ -56,6 +57,8 @@ import { useRealtimeStore } from "../../stores/realtime";
 import { PresenceDot } from "./presence-dot";
 import { QuickSwitcherModal } from "./quick-switcher-modal";
 import { AvatarContent } from "../ui/avatar-content";
+
+const PROTECTED_CATEGORY_NAMES = new Set(["start here", "everyone", "tech", "sales"]);
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -147,7 +150,8 @@ export function ChannelSidebar({
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
   const [createCategoryId, setCreateCategoryId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [browseOpen, setBrowseOpen] = useState(false);
+  const [deleteCategoryTarget, setDeleteCategoryTarget] = useState<ChannelCategoryDto | null>(null);
+  const [isDeletingCategory, setIsDeletingCategory] = useState(false);
   const [roleRequestOpen, setRoleRequestOpen] = useState(false);
   const [selectedRoleId, setSelectedRoleId] = useState("");
   const [roleReason, setRoleReason] = useState("");
@@ -213,9 +217,6 @@ export function ChannelSidebar({
   const [chanError, setChanError] = useState<string | null>(null);
   const [isCreatingChannel, setIsCreatingChannel] = useState(false);
 
-  // Browse join state
-  const [joiningId, setJoiningId] = useState<string | null>(null);
-
   // New DM state
   const [creatingDmUserId, setCreatingDmUserId] = useState<string | null>(null);
   const [groupDmOpen, setGroupDmOpen] = useState(false);
@@ -245,9 +246,6 @@ export function ChannelSidebar({
   const sidebarChannels = channels.filter(
     (c): c is PublicOrPrivateChannelDto =>
       (c.type === "public" || c.type === "private") && c.isMember,
-  );
-  const unjoinedPublicChannels = channels.filter(
-    (c): c is PublicOrPrivateChannelDto => c.type === "public" && !c.isMember && !c.archivedAt,
   );
   const dmChannels = channels.filter((c): c is DmChannelDto => c.type === "dm");
   const dmByMemberId = new Map(
@@ -318,19 +316,17 @@ export function ChannelSidebar({
     }
   };
 
-  const handleJoinPublic = async (channelId: string) => {
-    if (joiningId) return;
-    setJoiningId(channelId);
+  const handleDeleteCategory = async () => {
+    if (!deleteCategoryTarget || isDeletingCategory) return;
+    setIsDeletingCategory(true);
     try {
-      await joinChannel(workspace.id, channelId);
+      await deleteChannelCategory(workspace.id, deleteCategoryTarget.id);
       await queryClient.invalidateQueries({ queryKey: workspaceKeys.channels(workspace.id) });
-      setBrowseOpen(false);
-      setMainNavFilter("channel");
-      navigate(`/w/${workspace.id}/c/${channelId}`);
+      setDeleteCategoryTarget(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not join channel", "error");
+      showToast(err instanceof Error ? err.message : "Failed to delete section", "error");
     } finally {
-      setJoiningId(null);
+      setIsDeletingCategory(false);
     }
   };
 
@@ -510,7 +506,6 @@ export function ChannelSidebar({
       workspaceId={workspace.id}
       currentUserId={currentUser?.id ?? ""}
       joinedChannels={[...joinedChannels, ...dmChannels]}
-      browseableChannels={unjoinedPublicChannels}
       members={membersQuery.data ?? []}
       onSelectChannel={(targetChannelId) => {
         setMainNavFilter("channel");
@@ -891,6 +886,9 @@ export function ChannelSidebar({
                   {/* CATEGORIZED CHANNEL ACCORDIONS */}
                   {categories.map((cat, catIndex) => {
                     const catChannels = categorizedChannels.get(cat.id) ?? [];
+                    if (catChannels.length === 0 && !isWorkspaceAdmin) {
+                      return null;
+                    }
                     const isCollapsed = collapsedCategories[cat.id] ?? cat.isCollapsedDefault;
                     const catMentions = catChannels.reduce(
                       (sum, c) => sum + (c.mentionCount ?? 0),
@@ -935,18 +933,32 @@ export function ChannelSidebar({
                               )}
                             </button>
                             {isWorkspaceAdmin && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCreateCategoryId(cat.id);
-                                  setCreateOpen(true);
-                                }}
-                                aria-label={`Create channel in ${cat.name}`}
-                                title={`Create channel in ${cat.name}`}
-                                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-80 group-hover/category:opacity-100 cursor-pointer shrink-0"
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                              </button>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {!PROTECTED_CATEGORY_NAMES.has(cat.name.trim().toLowerCase()) &&
+                                  !catChannels.some((ch) => Boolean(ch.isDefault)) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeleteCategoryTarget(cat)}
+                                      aria-label={`Delete section ${cat.name}`}
+                                      title={`Delete section ${cat.name}`}
+                                      className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-danger opacity-80 group-hover/category:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCreateCategoryId(cat.id);
+                                    setCreateOpen(true);
+                                  }}
+                                  aria-label={`Create channel in ${cat.name}`}
+                                  title={`Create channel in ${cat.name}`}
+                                  className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-80 group-hover/category:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
                             )}
                           </div>
                           {!isCollapsed && (
@@ -961,56 +973,52 @@ export function ChannelSidebar({
                   })}
 
                   {/* CHANNELS SECTION */}
-                  <div className="group/channels">
-                    <div className="flex items-center justify-between px-2 mb-1">
-                      <button
-                        type="button"
-                        onClick={() => setChannelsExpanded((v) => !v)}
-                        className="flex items-center gap-1 group/sec text-[11.5px] font-semibold tracking-wide uppercase text-[var(--text-secondary)] hover:text-text cursor-pointer"
-                      >
-                        {channelsExpanded ? (
-                          <ChevronDown className="order-last h-3 w-3 opacity-0 transition-opacity group-hover/sec:opacity-100 pointer-coarse:opacity-100" />
-                        ) : (
-                          <ChevronRight className="order-last h-3 w-3" />
-                        )}
-                        <span>Channels</span>
-                      </button>
-                      {isWorkspaceAdmin && (
+                  {(isWorkspaceAdmin ||
+                    uncategorizedChannels.length > 0 ||
+                    joinedChannels.length === 0) && (
+                    <div className="group/channels">
+                      <div className="flex items-center justify-between px-2 mb-1">
                         <button
                           type="button"
-                          onClick={() => {
-                            setCreateCategoryId(null);
-                            setCreateOpen(true);
-                          }}
-                          aria-label="Create channel"
-                          title="Create channel"
-                          className="p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-80 group-hover/channels:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                          onClick={() => setChannelsExpanded((v) => !v)}
+                          className="flex items-center gap-1 group/sec text-[11.5px] font-semibold tracking-wide uppercase text-[var(--text-secondary)] hover:text-text cursor-pointer"
                         >
-                          <Plus className="h-3.5 w-3.5" />
+                          {channelsExpanded ? (
+                            <ChevronDown className="order-last h-3 w-3 opacity-0 transition-opacity group-hover/sec:opacity-100 pointer-coarse:opacity-100" />
+                          ) : (
+                            <ChevronRight className="order-last h-3 w-3" />
+                          )}
+                          <span>Channels</span>
                         </button>
+                        {isWorkspaceAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCreateCategoryId(null);
+                              setCreateOpen(true);
+                            }}
+                            aria-label="Create channel"
+                            title="Create channel"
+                            className="p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-80 group-hover/channels:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {channelsExpanded && (
+                        <div className="space-y-0.5 text-[13px]">
+                          {joinedChannels.length === 0 ? (
+                            <p className="px-2.5 py-1.5 text-xs text-muted">
+                              No channels joined yet.
+                            </p>
+                          ) : (
+                            uncategorizedChannels.map(renderChannelItem)
+                          )}
+                        </div>
                       )}
                     </div>
-
-                    {channelsExpanded && (
-                      <div className="space-y-0.5 text-[13px]">
-                        {joinedChannels.length === 0 ? (
-                          <p className="px-2.5 py-1.5 text-xs text-muted">
-                            No channels joined yet.
-                          </p>
-                        ) : (
-                          uncategorizedChannels.map(renderChannelItem)
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => setBrowseOpen(true)}
-                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] text-[13px] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                        >
-                          <span>Browse channels</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </>
               );
             })()}
@@ -1122,44 +1130,39 @@ export function ChannelSidebar({
         </DialogContent>
       </Dialog>
 
-      {/* Browse Channels Dialog */}
-      <Dialog open={browseOpen} onOpenChange={setBrowseOpen}>
+      {/* Delete Section Confirmation Dialog */}
+      <Dialog
+        open={Boolean(deleteCategoryTarget)}
+        onOpenChange={(open) => {
+          if (!open && !isDeletingCategory) setDeleteCategoryTarget(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Browse channels</DialogTitle>
-            <DialogDescription>Join public channels in {workspace.name}.</DialogDescription>
+            <DialogTitle>Delete section</DialogTitle>
+            <DialogDescription>
+              {deleteCategoryTarget
+                ? `Delete section ${deleteCategoryTarget.name}? Channels inside it are not deleted. They move to Channels.`
+                : ""}
+            </DialogDescription>
           </DialogHeader>
-
-          <div className="space-y-2 max-h-72 overflow-y-auto">
-            {unjoinedPublicChannels.length === 0 ? (
-              <p className="text-sm text-[var(--text-muted)] py-4 text-center">
-                No unjoined public channels available.
-              </p>
-            ) : (
-              unjoinedPublicChannels.map((ch) => (
-                <div
-                  key={ch.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-medium text-sm">
-                      <Hash className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
-                      <span className="truncate">{ch.name}</span>
-                    </div>
-                    {ch.topic && (
-                      <p className="text-xs text-[var(--text-muted)] truncate">{ch.topic}</p>
-                    )}
-                  </div>
-                  <Button
-                    size="sm"
-                    onClick={() => handleJoinPublic(ch.id)}
-                    disabled={joiningId === ch.id}
-                  >
-                    {joiningId === ch.id ? "Joining..." : "Join"}
-                  </Button>
-                </div>
-              ))
-            )}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isDeletingCategory}
+              onClick={() => setDeleteCategoryTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={isDeletingCategory}
+              onClick={() => void handleDeleteCategory()}
+            >
+              {isDeletingCategory ? "Deleting..." : "Delete section"}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

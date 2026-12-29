@@ -135,12 +135,11 @@ describe("Channels & DMs Integration Tests (DC-2b)", () => {
     expect(createRes.statusCode).toBe(201);
     const channelId = createRes.json().channel.id;
 
-    // Member leaves announcements so we can test unjoined public visibility + re-join
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${ws.id}/channels/${channelId}/leave`,
-      headers: authed(member.token),
-    });
+    // Remove membership in DB so we can test unjoined public visibility + explicit join
+    await adminClient.query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [
+      channelId,
+      member.userId,
+    ]);
 
     // Member lists channels: sees announcements with isMember: false
     const listBefore = await app.inject({
@@ -533,14 +532,21 @@ describe("Channels & DMs Integration Tests (DC-2b)", () => {
     const genChannel = chans.find((c) => c.name === "general");
     expect(genChannel).toBeDefined();
 
-    // 1. Cannot leave #general -> 400
+    // 1. Leave channel endpoint no longer exists -> 404
     const leaveRes = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${ws.id}/channels/${genChannel!.id}/leave`,
       headers: authed(owner.token),
     });
-    expect(leaveRes.statusCode).toBe(400);
-    expect(leaveRes.json().error.message).toContain("Cannot leave #general");
+    expect(leaveRes.statusCode).toBe(404);
+
+    // 1b. Admin cannot remove a member from a public channel -> 403
+    const removePubRes = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/workspaces/${ws.id}/channels/${genChannel!.id}/members/${owner.userId}`,
+      headers: authed(owner.token),
+    });
+    expect(removePubRes.statusCode).toBe(403);
 
     // 2. Cannot archive #general -> 400
     const archRes = await app.inject({
@@ -681,13 +687,13 @@ describe("Channels & DMs Integration Tests (DC-2b)", () => {
       receivedMessages.push(JSON.parse(message));
     });
 
-    // Member leaves the private channel
-    const leaveRes = await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${ws.id}/channels/${privId}/leave`,
-      headers: authed(member.token),
+    // Admin removes member from the private channel -> 200 and emits channel.member_removed
+    const removeRes = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/workspaces/${ws.id}/channels/${privId}/members/${member.userId}`,
+      headers: authed(owner.token),
     });
-    expect(leaveRes.statusCode).toBe(200);
+    expect(removeRes.statusCode).toBe(200);
 
     // Give Pub/Sub a moment to deliver
     await new Promise((resolve) => setTimeout(resolve, 50));

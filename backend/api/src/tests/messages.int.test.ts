@@ -397,12 +397,11 @@ describe("Messages Backend Integration Tests (DC-3a)", () => {
     });
     expect(privGet.statusCode).toBe(404);
 
-    // 2. Public unjoined: leave first, then send -> 403, list -> 200
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/channels/${publicId}/leave`,
-      headers: authed(member.token),
-    });
+    // 2. Public unjoined: remove membership in DB first, then send -> 403, list -> 200
+    await adminClient.query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [
+      publicId,
+      member.userId,
+    ]);
     const unjoinedPost = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${workspaceId}/channels/${publicId}/messages`,
@@ -845,12 +844,11 @@ describe("Messages Backend Integration Tests (DC-3a)", () => {
     });
     const channelId = chRes.json().channel.id as string;
 
-    // Member leaves first so we can test explicit join system message
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/channels/${channelId}/leave`,
-      headers: authed(member.token),
-    });
+    // Remove membership in DB first so we can test explicit join system message
+    await adminClient.query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [
+      channelId,
+      member.userId,
+    ]);
 
     // First join as member -> creates 1 system message for member
     const join1 = await app.inject({

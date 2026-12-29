@@ -212,8 +212,8 @@ describe("DC-S1 Cmd+K / Ctrl+K Quick Switcher UI Tests", () => {
     fireEvent.click(screen.getByTestId("quick-switcher-trigger"));
     const input2 = await screen.findByPlaceholderText("Jump to a channel, DM, or member...");
 
-    // Shows joined channels, unjoined public channels ("Join" badge), and members (excluding current user)
-    expect(screen.getByText("Browse Public Channels")).toBeInTheDocument();
+    // Shows joined channels and members (excluding current user), with no Browse Public Channels section
+    expect(screen.queryByText("Browse Public Channels")).not.toBeInTheDocument();
     expect(screen.getByText("Direct Messages & Members")).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /alice chen/i })).not.toBeInTheDocument();
     expect(screen.getByRole("option", { name: /bob martinez/i })).toBeInTheDocument();
@@ -229,8 +229,8 @@ describe("DC-S1 Cmd+K / Ctrl+K Quick Switcher UI Tests", () => {
     });
   });
 
-  it("joins an unjoined public channel on select and opens a DM when selecting a member", async () => {
-    const { joinedEndpoints, dmPayloads } = setupWorkspaceFetchMock();
+  it("has no browse section for unjoined public channels and opens a DM when selecting a member", async () => {
+    const { dmPayloads } = setupWorkspaceFetchMock();
 
     render(
       <QueryClientProvider client={queryClient}>
@@ -250,26 +250,16 @@ describe("DC-S1 Cmd+K / Ctrl+K Quick Switcher UI Tests", () => {
       </QueryClientProvider>,
     );
 
-    // Join unjoined #random via Quick Switcher
+    // Unjoined #random is not shown in Quick Switcher
     const trigger = await screen.findByTestId("quick-switcher-trigger");
     fireEvent.click(trigger);
 
     const input = await screen.findByPlaceholderText("Jump to a channel, DM, or member...");
     fireEvent.change(input, { target: { value: "random" } });
+    expect(screen.queryByRole("option", { name: /random/i })).not.toBeInTheDocument();
 
-    const randomOption = await screen.findByRole("option", { name: /random/i });
-    expect(randomOption).toHaveTextContent("Join");
-    fireEvent.click(randomOption);
-
-    await waitFor(() => {
-      expect(joinedEndpoints).toContain("/api/v1/workspaces/ws-1/channels/ch-rand/join");
-      expect(screen.getByTestId("location-probe")).toHaveTextContent("/w/ws-1/c/ch-rand");
-    });
-
-    // Open again and select Bob Martinez to open/create DM
-    fireEvent.click(screen.getByTestId("quick-switcher-trigger"));
-    const input2 = await screen.findByPlaceholderText("Jump to a channel, DM, or member...");
-    fireEvent.change(input2, { target: { value: "bob" } });
+    // Select Bob Martinez to open/create DM
+    fireEvent.change(input, { target: { value: "bob" } });
 
     const bobOption = await screen.findByRole("option", { name: /bob martinez/i });
     expect(bobOption).toHaveTextContent("📅");

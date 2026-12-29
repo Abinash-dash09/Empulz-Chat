@@ -359,12 +359,11 @@ describe("DC-4a Backend Integration Tests (Unread, Typing & Presence)", () => {
     });
     const pubId = (pubRes.json() as { channel: { id: string } }).channel.id;
 
-    // Member leaves public-backlog before backlog messages are posted so join-after-backlog is tested
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/channels/${pubId}/leave`,
-      headers: authed(member.token),
-    });
+    // Remove membership in DB before backlog messages are posted so join-after-backlog is tested
+    await adminClient.query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [
+      pubId,
+      member.userId,
+    ]);
 
     const privRes = await app.inject({
       method: "POST",
@@ -482,11 +481,10 @@ describe("DC-4a Backend Integration Tests (Unread, Typing & Presence)", () => {
     expect(wrongChRead.statusCode).toBe(404);
 
     // Non-member of public other-ch -> 403
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/channels/${otherChId}/leave`,
-      headers: authed(member.token),
-    });
+    await adminClient.query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [
+      otherChId,
+      member.userId,
+    ]);
     const nonMemberRead = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${workspaceId}/channels/${otherChId}/read`,
@@ -1000,11 +998,10 @@ describe("DC-4a Backend Integration Tests (Unread, Typing & Presence)", () => {
       payload: { name: "public-pre", type: "public" },
     });
     const pubId = (pubRes.json() as { channel: { id: string } }).channel.id;
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/channels/${pubId}/leave`,
-      headers: authed(joiner.token),
-    });
+    await adminClient.query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [
+      pubId,
+      joiner.userId,
+    ]);
     const pubMsgRes = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${workspaceId}/channels/${pubId}/messages`,

@@ -1145,8 +1145,8 @@ export function WorkspaceSettingsView() {
                 </div>
               )}
 
-              {/* Leave Workspace (hidden for last superadmin) */}
-              {!(isSuperadmin && members.filter((m) => m.role === "superadmin").length <= 1) && (
+              {/* Leave Workspace (superadmin only, hidden for last superadmin) */}
+              {isSuperadmin && members.filter((m) => m.role === "superadmin").length > 1 && (
                 <div className="p-4 rounded-[var(--radius-card)] border border-danger/30 bg-[var(--status-danger-soft)] flex flex-wrap items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">

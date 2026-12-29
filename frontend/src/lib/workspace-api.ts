@@ -268,7 +268,8 @@ export const workspaceKeys = {
   all: ["workspaces"] as const,
   detail: (workspaceId: string) => ["workspace", workspaceId] as const,
   channels: (workspaceId: string) => ["workspace", workspaceId, "channels"] as const,
-  categories: (workspaceId: string) => ["workspace", workspaceId, "categories"] as const,
+  categories: (workspaceId: string) =>
+    ["workspace", workspaceId, "channels", "categories"] as const,
   roles: (workspaceId: string) => ["workspace", workspaceId, "roles"] as const,
   roleRequests: (workspaceId: string) => ["workspace", workspaceId, "role-requests"] as const,
   savedMessages: (workspaceId: string) => ["workspace", workspaceId, "saved-messages"] as const,
@@ -458,6 +459,15 @@ export async function createChannelCategory(
   return data.category;
 }
 
+export async function deleteChannelCategory(
+  workspaceId: string,
+  categoryId: string,
+): Promise<void> {
+  await apiClient(`/workspaces/${workspaceId}/categories/${categoryId}`, {
+    method: "DELETE",
+  });
+}
+
 export async function listRoles(workspaceId: string): Promise<RoleDto[]> {
   const data = await apiClient<{ roles?: RoleDto[] }>(`/workspaces/${workspaceId}/roles`);
   return data.roles ?? [];
@@ -614,12 +624,6 @@ export async function deleteWebhook(workspaceId: string, webhookId: string): Pro
 
 export async function joinChannel(workspaceId: string, channelId: string): Promise<void> {
   await apiClient<{ status: string }>(`/workspaces/${workspaceId}/channels/${channelId}/join`, {
-    method: "POST",
-  });
-}
-
-export async function leaveChannel(workspaceId: string, channelId: string): Promise<void> {
-  await apiClient<{ status: string }>(`/workspaces/${workspaceId}/channels/${channelId}/leave`, {
     method: "POST",
   });
 }
