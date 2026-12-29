@@ -633,13 +633,15 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
 
             if (uniqueAttachmentIds.length > 0) {
               await client.query(
-                `UPDATE attachments
-                 SET message_id = $1
-                 WHERE workspace_id = $2
-                   AND uploader_id = $3
-                   AND status = 'ready'
-                   AND message_id IS NULL
-                   AND id = ANY($4::uuid[])`,
+                `UPDATE attachments AS att
+                 SET message_id = $1,
+                     created_at = NOW() + (ord.ord * interval '1 millisecond')
+                 FROM unnest($4::uuid[]) WITH ORDINALITY AS ord(id, ord)
+                 WHERE att.id = ord.id
+                   AND att.workspace_id = $2
+                   AND att.uploader_id = $3
+                   AND att.status = 'ready'
+                   AND att.message_id IS NULL`,
                 [messageId, workspaceId, principal.userId, uniqueAttachmentIds],
               );
             }

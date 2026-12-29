@@ -969,4 +969,114 @@ describe("Attachments Presigned Upload & Message Linking Integration Tests (DC-S
     const created = post15.json<{ message: { attachments: AttachmentDto[] } }>().message;
     expect(created.attachments).toHaveLength(15);
   });
+
+  it("preserves body.attachmentIds order (C, A, B) in send response, channel list, and thread", async () => {
+    const alice = await createTestUser("order-alice@example.com", "Alice");
+    const ws = await createWorkspace(alice.token, "Ordered Attachments WS");
+
+    const a = await uploadAndComplete(
+      ws.workspaceId,
+      alice.token,
+      "a.txt",
+      "text/plain",
+      Buffer.from("A"),
+    );
+    const b = await uploadAndComplete(
+      ws.workspaceId,
+      alice.token,
+      "b.txt",
+      "text/plain",
+      Buffer.from("B"),
+    );
+    const c = await uploadAndComplete(
+      ws.workspaceId,
+      alice.token,
+      "c.txt",
+      "text/plain",
+      Buffer.from("C"),
+    );
+    const expectedIds = [c.attachmentId, a.attachmentId, b.attachmentId];
+
+    // Send parent message with [C, A, B]
+    const postParent = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages`,
+      headers: authed(alice.token, true),
+      payload: {
+        clientMsgId: crypto.randomUUID(),
+        body: "ordered parent",
+        attachmentIds: expectedIds,
+      },
+    });
+    expect(postParent.statusCode).toBe(201);
+    const parentMsg = postParent.json<{ message: { id: string; attachments: AttachmentDto[] } }>()
+      .message;
+    expect(parentMsg.attachments.map((att) => att.id)).toEqual(expectedIds);
+
+    // Channel list preserves [C, A, B]
+    const listRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages`,
+      headers: authed(alice.token),
+    });
+    expect(listRes.statusCode).toBe(200);
+    const listedParent = (
+      listRes.json() as { messages: Array<{ id: string; attachments: AttachmentDto[] }> }
+    ).messages.find((m) => m.id === parentMsg.id);
+    expect(listedParent?.attachments.map((att) => att.id)).toEqual(expectedIds);
+
+    // Thread reply with [C, A, B]
+    const d = await uploadAndComplete(
+      ws.workspaceId,
+      alice.token,
+      "d.txt",
+      "text/plain",
+      Buffer.from("D"),
+    );
+    const e = await uploadAndComplete(
+      ws.workspaceId,
+      alice.token,
+      "e.txt",
+      "text/plain",
+      Buffer.from("E"),
+    );
+    const f = await uploadAndComplete(
+      ws.workspaceId,
+      alice.token,
+      "f.txt",
+      "text/plain",
+      Buffer.from("F"),
+    );
+    const replyExpectedIds = [f.attachmentId, d.attachmentId, e.attachmentId];
+
+    const postReply = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages`,
+      headers: authed(alice.token, true),
+      payload: {
+        clientMsgId: crypto.randomUUID(),
+        body: "ordered reply",
+        parentId: parentMsg.id,
+        attachmentIds: replyExpectedIds,
+      },
+    });
+    expect(postReply.statusCode).toBe(201);
+    const replyMsg = postReply.json<{ message: { id: string; attachments: AttachmentDto[] } }>()
+      .message;
+    expect(replyMsg.attachments.map((att) => att.id)).toEqual(replyExpectedIds);
+
+    // Thread GET preserves both parent [C, A, B] and reply [F, D, E]
+    const threadRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages/${parentMsg.id}/thread`,
+      headers: authed(alice.token),
+    });
+    expect(threadRes.statusCode).toBe(200);
+    const threadBody = threadRes.json() as {
+      parentMessage: { attachments: AttachmentDto[] };
+      replies: Array<{ id: string; attachments: AttachmentDto[] }>;
+    };
+    expect(threadBody.parentMessage.attachments.map((att) => att.id)).toEqual(expectedIds);
+    expect(threadBody.replies[0]?.attachments.map((att) => att.id)).toEqual(replyExpectedIds);
+  });
 });

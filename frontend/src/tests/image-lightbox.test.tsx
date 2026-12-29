@@ -388,4 +388,68 @@ describe("Photo viewer", () => {
     expect(onCloseThread).not.toHaveBeenCalled();
     expect(screen.getByTestId("thread-drawer")).toBeInTheDocument();
   });
+
+  it("restores bottom scroll position after loading older pages in the photo viewer and closing with Escape", async () => {
+    const initialMsgs = [makeMsg("m-new", 2, [photo("p-new")])];
+    const olderMsgs = [makeMsg("m-old", 1, [photo("p-old")])];
+
+    function Harness() {
+      const [msgs, setMsgs] = useState(initialMsgs);
+      const [hasMore, setHasMore] = useState(true);
+
+      const handleLoadOlder = async () => {
+        setMsgs((prev) => [...olderMsgs, ...prev]);
+        setHasMore(false);
+      };
+
+      return (
+        <MessageList
+          workspaceId="ws-1"
+          messages={msgs}
+          hasMore={hasMore}
+          isLoading={false}
+          isError={false}
+          isLoadingOlder={false}
+          currentUserId="u-1"
+          myRole="member"
+          isArchived={false}
+          members={members}
+          initialLastReadId={null}
+          hasInitialUnread={false}
+          onRetryLoad={noop}
+          onLoadOlder={handleLoadOlder}
+          onRetrySend={noop}
+          onDiscardPending={noop}
+          onSaveEdit={noopAsync}
+          onDeleteMessage={noopAsync}
+          onToggleReaction={noop}
+        />
+      );
+    }
+
+    render(<Harness />);
+    const scrollContainer = screen.getByTestId("virtualized-message-container")
+      .parentElement as HTMLDivElement;
+    // Simulate scrolled to bottom before opening viewer
+    Object.defineProperty(scrollContainer, "scrollHeight", {
+      configurable: true,
+      get: () => 1200,
+    });
+    Object.defineProperty(scrollContainer, "clientHeight", {
+      configurable: true,
+      get: () => 600,
+    });
+    scrollContainer.scrollTop = 600;
+    fireEvent.scroll(scrollContainer);
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview p-new.png" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Previous photo" }));
+    await waitFor(() => expect(dialog).toHaveTextContent("p-old.png"));
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(scrollContainer.scrollTop).toBeGreaterThanOrEqual(600));
+    expect(screen.getByText("msg 2")).toBeInTheDocument();
+  });
 });

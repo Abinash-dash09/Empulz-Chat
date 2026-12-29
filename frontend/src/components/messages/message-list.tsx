@@ -1,4 +1,5 @@
 import React, {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -274,9 +275,19 @@ export function MessageList({
     return () => window.clearInterval(timer);
   }, [hasPendingMessages]);
   const prependAnchorRef = useRef<{
+    atBottom: boolean;
+    anchorMessageId: string | null;
+    offset: number;
     scrollHeight: number;
     scrollTop: number;
-    firstMessageId: string | null;
+  } | null>(null);
+  const viewerScrollSnapshotRef = useRef<{
+    atBottom: boolean;
+    anchorMessageId: string | null;
+    offset: number;
+    scrollHeight: number;
+    scrollTop: number;
+    loadedOlder: boolean;
   } | null>(null);
 
   const highlightedMessageId = useUiStore((s) => s.highlightedMessageId);
@@ -536,22 +547,89 @@ export function MessageList({
     }
   };
 
+  const captureScrollAnchor = () => {
+    const el = scrollRef.current;
+    if (!el) return null;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const isAtBottom = nearBottomRef.current && distanceFromBottom <= 120;
+    if (isAtBottom) {
+      return {
+        atBottom: true,
+        anchorMessageId: null,
+        offset: 0,
+        scrollHeight: el.scrollHeight,
+        scrollTop: el.scrollTop,
+      };
+    }
+    const visibleItem =
+      virtualItems.find((item) => item.end > el.scrollTop) ?? virtualItems[0] ?? null;
+    if (visibleItem) {
+      const msg = messages[visibleItem.index];
+      if (msg) {
+        return {
+          atBottom: false,
+          anchorMessageId: msg.id,
+          offset: visibleItem.start - el.scrollTop,
+          scrollHeight: el.scrollHeight,
+          scrollTop: el.scrollTop,
+        };
+      }
+    }
+    return {
+      atBottom: false,
+      anchorMessageId: messages[0]?.id ?? null,
+      offset: 0,
+      scrollHeight: el.scrollHeight,
+      scrollTop: el.scrollTop,
+    };
+  };
+
+  const restoreScrollAnchor = useCallback(
+    (anchor: {
+      atBottom: boolean;
+      anchorMessageId: string | null;
+      offset: number;
+      scrollHeight: number;
+      scrollTop: number;
+    }) => {
+      const el = scrollRef.current;
+      if (!el) return;
+      if (anchor.atBottom) {
+        if (messages.length > 0) {
+          rowVirtualizer.scrollToIndex(messages.length - 1, { align: "end", behavior: "auto" });
+        }
+        el.scrollTop = el.scrollHeight;
+        nearBottomRef.current = true;
+        onPinnedChange?.(true);
+        setShowNewMessagesPill(false);
+        return;
+      }
+      if (el.clientHeight > 0 && anchor.anchorMessageId) {
+        const anchoredIdx = messages.findIndex((m) => m.id === anchor.anchorMessageId);
+        if (anchoredIdx >= 0) {
+          rowVirtualizer.scrollToIndex(anchoredIdx, { align: "start", behavior: "auto" });
+          if (anchor.offset !== 0) {
+            el.scrollTop = Math.max(0, el.scrollTop - anchor.offset);
+          }
+          return;
+        }
+      }
+      if (el.scrollHeight > anchor.scrollHeight) {
+        el.scrollTop = el.scrollHeight - anchor.scrollHeight + anchor.scrollTop;
+      }
+    },
+    [messages, onPinnedChange, rowVirtualizer],
+  );
+
   // Preserve scroll position on prepend, pin to bottom when near bottom, or surface New Messages pill
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
 
     if (prependAnchorRef.current) {
-      const { scrollHeight, scrollTop, firstMessageId } = prependAnchorRef.current;
+      const anchor = prependAnchorRef.current;
       prependAnchorRef.current = null;
-      if (el.scrollHeight > scrollHeight) {
-        el.scrollTop = el.scrollHeight - scrollHeight + scrollTop;
-      } else if (firstMessageId) {
-        const anchoredIdx = messages.findIndex((m) => m.id === firstMessageId);
-        if (anchoredIdx > 0) {
-          rowVirtualizer.scrollToIndex(anchoredIdx, { align: "start" });
-        }
-      }
+      restoreScrollAnchor(anchor);
       return;
     }
 
@@ -600,7 +678,7 @@ export function MessageList({
     } else if (tailChanged && !nearBottomRef.current) {
       setShowNewMessagesPill(true);
     }
-  }, [firstUnreadMessageId, messages, onPinnedChange, rowVirtualizer]);
+  }, [firstUnreadMessageId, messages, onPinnedChange, restoreScrollAnchor, rowVirtualizer]);
 
   // Stay at the bottom while rows, the footer or the area itself change size, unless the user is
   // reading older messages
@@ -639,13 +717,9 @@ export function MessageList({
   };
 
   const handleLoadOlderClick = async () => {
-    const el = scrollRef.current;
-    if (el) {
-      prependAnchorRef.current = {
-        scrollHeight: el.scrollHeight,
-        scrollTop: el.scrollTop,
-        firstMessageId: messages[0]?.id ?? null,
-      };
+    const anchor = captureScrollAnchor();
+    if (anchor) {
+      prependAnchorRef.current = anchor;
     }
     try {
       await onLoadOlder();
@@ -657,6 +731,9 @@ export function MessageList({
   const triggerLoadOlderForPhoto = () => {
     if (!activePhotoId || !hasMore || isLoadingOlder || olderPhotoSearchRef.current?.inFlight) {
       return;
+    }
+    if (viewerScrollSnapshotRef.current) {
+      viewerScrollSnapshotRef.current.loadedOlder = true;
     }
     olderPhotoSearchRef.current = {
       targetId: activePhotoId,
@@ -1272,7 +1349,13 @@ export function MessageList({
                                 attachments={msg.attachments}
                                 workspaceId={workspaceId}
                                 hasText={splitTextAndGif(msg.body).text.trim().length > 0}
-                                onPreviewImage={(preview) => setOpenPhotoId(preview.startId)}
+                                onPreviewImage={(preview) => {
+                                  const snap = captureScrollAnchor();
+                                  viewerScrollSnapshotRef.current = snap
+                                    ? { ...snap, loadedOlder: false }
+                                    : null;
+                                  setOpenPhotoId(preview.startId);
+                                }}
                               />
                             )}
 
@@ -1553,6 +1636,11 @@ export function MessageList({
             olderPhotoSearchRef.current = null;
             setIsSearchingOlderPhoto(false);
             setOpenPhotoId(null);
+            const snap = viewerScrollSnapshotRef.current;
+            viewerScrollSnapshotRef.current = null;
+            if (snap?.loadedOlder) {
+              requestAnimationFrame(() => restoreScrollAnchor(snap));
+            }
           }}
         />
       )}
