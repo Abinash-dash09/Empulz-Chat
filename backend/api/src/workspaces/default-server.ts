@@ -12,13 +12,11 @@ import { recordTenantAuditLog } from "./audit.js";
 export const TEAM_LOCKED_CHANNELS: Record<Exclude<WorkspaceTeam, "general">, readonly string[]> = {
   tech: ["techies", "bugs-and-fixes"],
   sales: ["sales-team", "leads-and-clients"],
-  design: ["design-studio"],
 };
 
 export const ALL_TEAM_LOCKED_CHANNEL_NAMES = [
   ...TEAM_LOCKED_CHANNELS.tech,
   ...TEAM_LOCKED_CHANNELS.sales,
-  ...TEAM_LOCKED_CHANNELS.design,
 ] as const;
 
 const WELCOME_GUIDE_BODY = `Welcome to **Empulz Chat**! Here is a quick guide to get started:
@@ -78,11 +76,6 @@ const DEFAULT_SERVER_CATEGORIES: readonly CategorySpec[] = [
       { name: "sales-team", type: "private", isListed: true, team: "sales" },
       { name: "leads-and-clients", type: "private", isListed: true, team: "sales" },
     ],
-  },
-  {
-    name: "Design",
-    position: 4,
-    channels: [{ name: "design-studio", type: "private", isListed: true, team: "design" }],
   },
 ];
 

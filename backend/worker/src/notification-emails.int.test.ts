@@ -414,4 +414,112 @@ describe("Notification email template & worker RLS/recipient rules", () => {
       await valkey.quit();
     }
   });
+
+  it("formats public <#channelId> links as #name and private/DM/deleted links as #private-channel in notification emails", async () => {
+    const valkey = createWorkerValkeyClient(valkeyUrl);
+    const wsId = crypto.randomUUID();
+    const chId = crypto.randomUUID();
+    const privChId = crypto.randomUUID();
+    const dmChId = crypto.randomUUID();
+    const deletedChId = crypto.randomUUID();
+    const authorId = crypto.randomUUID();
+    const recipientId = crypto.randomUUID();
+    const msgId = crypto.randomUUID();
+
+    for (const [uid, email, name] of [
+      [authorId, "author-cl@empulz.test", "Author"],
+      [recipientId, "recip-cl@empulz.test", "Recipient"],
+    ] as const) {
+      await adminPool.query(
+        `INSERT INTO users (id, email, display_name, password_hash, email_verified_at)
+         VALUES ($1, $2, $3, 'hash', NOW())`,
+        [uid, `${uid.slice(0, 6)}-${email}`, name],
+      );
+    }
+
+    await adminPool.query(`INSERT INTO workspaces (id, name, slug) VALUES ($1, 'Links Co', $2)`, [
+      wsId,
+      `links-${wsId.slice(0, 8)}`,
+    ]);
+    for (const uid of [authorId, recipientId]) {
+      await adminPool.query(
+        `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'member')`,
+        [wsId, uid],
+      );
+    }
+
+    await adminPool.query(
+      `INSERT INTO channels (id, workspace_id, name, type, created_by, is_announcement, last_seq, dm_hash)
+       VALUES
+         ($1, $2, 'public-news', 'public', $3, true, 1, NULL),
+         ($4, $2, 'secret-vault', 'private', $3, false, 0, NULL),
+         ($5, $2, NULL, 'dm', $3, false, 0, $6)`,
+      [chId, wsId, authorId, privChId, dmChId, `dm-${dmChId}`],
+    );
+    for (const uid of [authorId, recipientId]) {
+      await adminPool.query(
+        `INSERT INTO channel_members (channel_id, workspace_id, user_id) VALUES ($1, $2, $3)`,
+        [chId, wsId, uid],
+      );
+    }
+
+    await adminPool.query(
+      `INSERT INTO messages (id, workspace_id, channel_id, author_id, client_msg_id, body, seq)
+       VALUES ($1, $2, $3, $4, $5, $6, 1)`,
+      [
+        msgId,
+        wsId,
+        chId,
+        authorId,
+        crypto.randomUUID(),
+        `Check <#${chId}> and <#${privChId}> and <#${dmChId}> and <#${deletedChId}>`,
+      ],
+    );
+
+    const sentBodies: Array<{ text: string; html: string }> = [];
+    const fakeFetch: typeof fetch = vi.fn(async (_url, init) => {
+      const payload = JSON.parse(String(init?.body ?? "{}")) as { text: string; html: string };
+      sentBodies.push({ text: payload.text, html: payload.html });
+      return new Response(JSON.stringify({ id: "re_ok" }), { status: 200 });
+    });
+
+    try {
+      const outcome = await processNotificationEmailJob(
+        {
+          workspaceId: wsId,
+          channelId: chId,
+          messageId: msgId,
+          authorId,
+          mentionedUserIds: [],
+          hasHere: false,
+          isAnnouncementPost: true,
+        },
+        {
+          db: runtimePool,
+          valkey,
+          apiKey: "re_test",
+          emailFrom: "noreply@empulz.test",
+          webOrigin: "https://empulz.app",
+          notificationEmailsEnabled: true,
+          fetchFn: fakeFetch,
+          minSendIntervalMs: 1,
+        },
+      );
+
+      expect(outcome.sentCount).toBe(1);
+      const email = sentBodies[0]!;
+      expect(email.text).toContain(
+        "Check #public-news and #private-channel and #private-channel and #private-channel",
+      );
+      expect(email.text).not.toContain("secret-vault");
+      expect(email.text).not.toContain(`<#${chId}>`);
+      expect(email.text).not.toContain(privChId);
+      expect(email.text).not.toContain(dmChId);
+      expect(email.text).not.toContain(deletedChId);
+      expect(email.html).toContain("#public-news");
+      expect(email.html).not.toContain("secret-vault");
+    } finally {
+      await valkey.quit();
+    }
+  });
 });

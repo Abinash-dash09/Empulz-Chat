@@ -148,6 +148,7 @@ export function SavedItemsDrawer({ workspaceId, onJumpToMessage, onClose }: Save
                       "(Message deleted)"
                     ) : item.message.body.trim() ? (
                       <FormattedBody
+                        workspaceId={workspaceId}
                         body={item.message.body}
                         channelLinks={item.message.channelLinks}
                         onChannelClick={(cid) => {

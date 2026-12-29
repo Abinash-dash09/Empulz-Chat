@@ -129,6 +129,7 @@ export interface StorageService {
     fileName: string;
     size: number;
   } | null>;
+  deleteObject?(storageKey: string): Promise<void>;
 }
 
 export function createLocalStorageService(params: {
@@ -329,6 +330,13 @@ export function createLocalStorageService(params: {
         fileName: meta.fileName,
         size: meta.size,
       };
+    },
+
+    async deleteObject(storageKey: string) {
+      const targetPath = resolveSafePath(storageKey);
+      if (!targetPath) return;
+      await fsp.unlink(targetPath).catch(() => undefined);
+      await fsp.unlink(`${targetPath}.meta.json`).catch(() => undefined);
     },
   };
 }

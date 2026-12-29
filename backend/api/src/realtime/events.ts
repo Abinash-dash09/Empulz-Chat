@@ -20,6 +20,7 @@ export type WorkspaceEventType =
   | "channel.updated"
   | "channel.archived"
   | "channel.unarchived"
+  | "channel.deleted"
   | "channel.member_joined"
   | "channel.member_left"
   | "channel.member_removed"

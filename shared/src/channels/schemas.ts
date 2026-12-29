@@ -111,6 +111,13 @@ export const updateChannelSchema = z
   })
   .strict();
 
+export const deleteChannelSchema = z
+  .object({
+    name: z.string().min(1, "Channel name is required").max(80, "Channel name too long"),
+  })
+  .strict();
+export type DeleteChannelInput = z.infer<typeof deleteChannelSchema>;
+
 export const sharedChannelDtoSchema = z.object({
   id: z.string().uuid(),
   workspaceId: z.string().uuid(),

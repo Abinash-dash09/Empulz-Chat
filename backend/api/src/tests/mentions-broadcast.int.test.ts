@@ -450,4 +450,70 @@ describe("User Mentions & Broadcast Mentions Integration Tests (Phase 3.3)", () 
       { id: missingChId, name: null, accessible: false },
     ]);
   });
+
+  it("formats push notification excerpt with #name/#private-channel and user names before truncating", async () => {
+    const { alice, bob, workspaceId, channelId } = await setupWorkspaceAndChannel();
+
+    const pubRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels`,
+      headers: authed(alice.token, true),
+      payload: { name: "releases", type: "public" },
+    });
+    const pubChId = pubRes.json().channel.id as string;
+
+    const privRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels`,
+      headers: authed(alice.token, true),
+      payload: { name: "secret-launch", type: "private" },
+    });
+    const privChId = privRes.json().channel.id as string;
+
+    const enqueuedPush: Array<{ userId: string; body: string }> = [];
+    const customApp = await buildApp(
+      {
+        config,
+        db: appPool,
+        valkey,
+        pushDispatcher: {
+          enqueue: async (job) => {
+            enqueuedPush.push({ userId: job.userId, body: job.body });
+          },
+          close: async () => {},
+        },
+      },
+      { logger: false },
+    );
+    await customApp.ready();
+
+    try {
+      const padding = "x".repeat(125);
+      const res = await customApp.inject({
+        method: "POST",
+        url: `/api/v1/workspaces/${workspaceId}/channels/${channelId}/messages`,
+        headers: authed(alice.token, true),
+        payload: {
+          clientMsgId: crypto.randomUUID(),
+          body: `Hey <@${bob.userId}> see <#${pubChId}> and <#${privChId}> ${padding}`,
+          mentions: [bob.userId],
+        },
+      });
+      expect(res.statusCode).toBe(201);
+
+      expect(enqueuedPush).toHaveLength(1);
+      const pushBody = enqueuedPush[0]!.body;
+      expect(pushBody.length).toBeLessThanOrEqual(140);
+      expect(pushBody).toContain("@Bob Builder");
+      expect(pushBody).toContain("#releases");
+      expect(pushBody).toContain("#private-channel");
+      expect(pushBody).not.toContain("secret-launch");
+      expect(pushBody).not.toContain(bob.userId);
+      expect(pushBody).not.toContain(pubChId);
+      expect(pushBody).not.toContain(privChId);
+      expect(pushBody.endsWith("...")).toBe(true);
+    } finally {
+      await customApp.close();
+    }
+  });
 });

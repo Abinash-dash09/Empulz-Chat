@@ -272,16 +272,17 @@ describe("Team Codes, Default Server, Locked Channels & Teams Integration Tests"
     const byName = new Map(chRows.rows.map((r) => [r.name as string, r]));
     expect(byName.get("welcome")?.is_announcement).toBe(true);
     expect(byName.get("announcements")?.is_announcement).toBe(true);
-    for (const lockedName of [
-      "techies",
-      "bugs-and-fixes",
-      "sales-team",
-      "leads-and-clients",
-      "design-studio",
-    ]) {
+    expect(byName.has("design-studio")).toBe(false);
+    for (const lockedName of ["techies", "bugs-and-fixes", "sales-team", "leads-and-clients"]) {
       expect(byName.get(lockedName)?.type).toBe("private");
       expect(byName.get(lockedName)?.is_listed).toBe(true);
     }
+
+    const catRows = await adminClient.query(
+      "SELECT name FROM channel_categories WHERE workspace_id = $1",
+      [DEFAULT_SERVER_ID],
+    );
+    expect(catRows.rows.map((r) => r.name)).not.toContain("Design");
 
     const guideRes = await adminClient.query(
       "SELECT body FROM messages WHERE channel_id = $1 ORDER BY seq ASC LIMIT 1",
@@ -1029,5 +1030,67 @@ describe("Team Codes, Default Server, Locked Channels & Teams Integration Tests"
     } finally {
       appClient.release();
     }
+  });
+
+  it("keeps existing members with team='design' and existing design-studio channels working while rejecting new 'design' team assignments", async () => {
+    const admin = await createUser("legacy-admin@example.com", "Legacy Admin", true);
+    const designer = await createUser("legacy-designer@example.com", "Legacy Designer", false);
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [admin.userId]);
+
+    const wsRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/workspaces",
+      headers: authed(admin.token, true),
+      payload: { name: "Empulz Chat Legacy" },
+    });
+    const wsId = wsRes.json().workspace.id as string;
+
+    // Seed legacy member with team='design' and legacy design-studio channel directly in DB
+    await adminClient.query(
+      `INSERT INTO workspace_members (workspace_id, user_id, role, team)
+       VALUES ($1, $2, 'member', 'design')`,
+      [wsId, designer.userId],
+    );
+    const legacyChId = crypto.randomUUID();
+    await adminClient.query(
+      `INSERT INTO channels (id, workspace_id, type, name, is_listed, team, created_by)
+       VALUES ($1, $2, 'private', 'design-studio', true, 'design', $3)`,
+      [legacyChId, wsId, admin.userId],
+    );
+    await adminClient.query(
+      `INSERT INTO channel_members (workspace_id, channel_id, user_id)
+       VALUES ($1, $2, $3), ($1, $2, $4)`,
+      [wsId, legacyChId, admin.userId, designer.userId],
+    );
+
+    // Members endpoint loads existing 'design' member without errors
+    const membersRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${wsId}/members`,
+      headers: authed(admin.token),
+    });
+    expect(membersRes.statusCode).toBe(200);
+    const foundDesigner = (
+      membersRes.json().members as Array<{ id: string; team: string | null }>
+    ).find((m) => m.id === designer.userId);
+    expect(foundDesigner).toBeDefined();
+
+    // Existing design-studio channel keeps working
+    const postRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${wsId}/channels/${legacyChId}/messages`,
+      headers: authed(designer.token, true),
+      payload: { clientMsgId: crypto.randomUUID(), body: "still works" },
+    });
+    expect(postRes.statusCode).toBe(201);
+
+    // Assigning 'design' team via PATCH is rejected
+    const patchRes = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/workspaces/${wsId}/members/${designer.userId}/team`,
+      headers: authed(admin.token, true),
+      payload: { team: "design" },
+    });
+    expect(patchRes.statusCode).toBe(400);
   });
 });

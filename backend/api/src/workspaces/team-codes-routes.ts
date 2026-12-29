@@ -66,7 +66,7 @@ const redeemResponseSchema = z.object({
   workspaceId: z.string().uuid(),
   welcomeChannelId: z.string().uuid().nullable(),
   role: z.enum(["superadmin", "admin", "member"]),
-  team: z.enum(["tech", "sales", "general", "design"]).nullable(),
+  team: z.enum(["tech", "sales", "general"]).nullable(),
 });
 
 export const teamCodeRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (

@@ -382,6 +382,7 @@ export function ThreadDrawer({
                         <>
                           {hasText && (
                             <FormattedBody
+                              workspaceId={workspaceId}
                               body={text}
                               mentionTargets={mentionTargets}
                               currentUserId={currentUserId}
@@ -490,6 +491,7 @@ export function ThreadDrawer({
                               <>
                                 {hasText && (
                                   <FormattedBody
+                                    workspaceId={workspaceId}
                                     body={text}
                                     mentionTargets={mentionTargets}
                                     currentUserId={currentUserId}

@@ -4,6 +4,7 @@ import type { Pool } from "pg";
 import {
   createChannelCategorySchema,
   createChannelSchema,
+  deleteChannelSchema,
   updateChannelCategorySchema,
   updateChannelSchema,
   addChannelMemberSchema,
@@ -2056,6 +2057,234 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
       }
 
       return reply.status(200).send({ status: "ok", channel: result.channel });
+    },
+  );
+
+  // DELETE /workspaces/:workspaceId/channels/:channelId (admin+, exact channel name confirmation)
+  fastify.delete(
+    "/workspaces/:workspaceId/channels/:channelId",
+    {
+      ...openApiDoc({
+        tags: ["Channels"],
+        summary: "Permanently delete a channel and its messages/attachments (admin+)",
+        bearerAuth: true,
+        params: channelParamSchema,
+        body: deleteChannelSchema,
+        response: { 204: z.undefined() },
+      }),
+      preHandler: [requireAuth, requireWorkspaceMember],
+    },
+    async (request, reply) => {
+      const { workspaceId, role: workspaceRole } = request.membership!;
+      const { channelId } = request.params as { channelId: string };
+      const principal = request.principal!;
+
+      if (!channelId || !z.string().uuid().safeParse(channelId).success) {
+        return reply.status(404).send({
+          error: { code: "NOT_FOUND", message: "Channel not found", requestId: request.id },
+        });
+      }
+
+      const body = deleteChannelSchema.parse(request.body ?? {});
+
+      const result = await withTenantContext(
+        pool,
+        { workspaceId, userId: principal.userId },
+        async (_tx, client) => {
+          const readAccess = await canAccessChannel(
+            client,
+            { userId: principal.userId, workspaceRole },
+            channelId,
+            "read",
+          );
+          if (!readAccess.allowed) {
+            return { error: readAccess.reason ?? "NOT_FOUND" };
+          }
+          if (!hasRole(workspaceRole, "admin")) {
+            return { error: "FORBIDDEN" as const };
+          }
+
+          const chRes = await client.query<{
+            id: string;
+            type: string;
+            name: string | null;
+          }>(
+            `SELECT id, type, name
+             FROM channels
+             WHERE id = $1 AND workspace_id = $2`,
+            [channelId, workspaceId],
+          );
+          const channel = chRes.rows[0];
+          if (!channel) {
+            return { error: "NOT_FOUND" as const };
+          }
+          if (channel.name === "general") {
+            return { error: "CANNOT_DELETE_GENERAL" as const };
+          }
+          if (channel.type === "dm") {
+            return { error: "CANNOT_DELETE_DM" as const };
+          }
+          if (body.name !== channel.name) {
+            return { error: "CHANNEL_NAME_MISMATCH" as const };
+          }
+
+          const attRes = await client.query<{
+            storage_key: string;
+            thumbnail_storage_key: string | null;
+          }>(
+            `SELECT a.storage_key, a.thumbnail_storage_key
+             FROM attachments a
+             JOIN messages m ON m.id = a.message_id AND m.workspace_id = a.workspace_id
+             WHERE a.workspace_id = $1 AND m.channel_id = $2`,
+            [workspaceId, channelId],
+          );
+          const storageKeys: string[] = [];
+          for (const row of attRes.rows) {
+            if (row.storage_key) storageKeys.push(row.storage_key);
+            if (row.thumbnail_storage_key) storageKeys.push(row.thumbnail_storage_key);
+          }
+
+          const schedRes = await client.query<{ id: string }>(
+            `SELECT id
+             FROM scheduled_messages
+             WHERE workspace_id = $1 AND channel_id = $2
+               AND status = 'pending'`,
+            [workspaceId, channelId],
+          );
+          const remRes = await client.query<{ bullmq_job_id: string }>(
+            `SELECT r.bullmq_job_id
+             FROM message_reminders r
+             JOIN messages m ON m.id = r.message_id AND m.workspace_id = r.workspace_id
+             WHERE r.workspace_id = $1 AND m.channel_id = $2
+               AND r.status = 'pending' AND r.bullmq_job_id IS NOT NULL`,
+            [workspaceId, channelId],
+          );
+
+          await recordTenantAuditLog(client, {
+            workspaceId,
+            actorId: principal.userId,
+            actorType: "user",
+            action: "channel.deleted",
+            metadata: {
+              channelId,
+              channelName: channel.name,
+              deletedBy: principal.userId,
+            },
+            ipAddress: request.ip,
+            userAgent: request.headers["user-agent"],
+          });
+
+          const delRes = await client.query<{ deleted: boolean }>(
+            `SELECT delete_channel_as_admin($1, $2) AS deleted`,
+            [workspaceId, channelId],
+          );
+          if (!delRes.rows[0]?.deleted) {
+            return { error: "NOT_FOUND" as const };
+          }
+
+          return {
+            status: "ok" as const,
+            channelName: channel.name,
+            channelType: channel.type,
+            storageKeys,
+            scheduledJobIds: schedRes.rows.map((r) => r.id),
+            reminderJobIds: remRes.rows.map((r) => r.bullmq_job_id),
+          };
+        },
+      );
+
+      if ("error" in result) {
+        if (result.error === "NOT_FOUND") {
+          return reply.status(404).send({
+            error: { code: "NOT_FOUND", message: "Channel not found", requestId: request.id },
+          });
+        }
+        if (result.error === "CANNOT_DELETE_GENERAL") {
+          return reply.status(400).send({
+            error: {
+              code: "CANNOT_DELETE_GENERAL",
+              message: "The #general channel cannot be deleted",
+              requestId: request.id,
+            },
+          });
+        }
+        if (result.error === "CANNOT_DELETE_DM") {
+          return reply.status(400).send({
+            error: {
+              code: "CANNOT_DELETE_DM",
+              message: "Direct messages cannot be deleted",
+              requestId: request.id,
+            },
+          });
+        }
+        if (result.error === "CHANNEL_NAME_MISMATCH") {
+          return reply.status(400).send({
+            error: {
+              code: "CHANNEL_NAME_MISMATCH",
+              message: "Channel name confirmation does not match",
+              requestId: request.id,
+            },
+          });
+        }
+        return reply.status(403).send({
+          error: { code: "FORBIDDEN", message: "Forbidden", requestId: request.id },
+        });
+      }
+
+      if (deps.storageService?.deleteObject && result.storageKeys.length > 0) {
+        await Promise.all(
+          result.storageKeys.map((key) =>
+            deps.storageService!.deleteObject!(key).catch((err: unknown) => {
+              request.log.warn(
+                { err, storageKey: key, channelId },
+                "Failed to delete attachment object during channel deletion",
+              );
+            }),
+          ),
+        );
+      }
+
+      if (deps.scheduledMessageDispatcher && result.scheduledJobIds.length > 0) {
+        await Promise.all(
+          result.scheduledJobIds.map((jobId) =>
+            deps.scheduledMessageDispatcher!.cancel(jobId).catch((err: unknown) => {
+              request.log.warn(
+                { err, jobId, channelId },
+                "Failed to cancel scheduled message job during channel deletion",
+              );
+            }),
+          ),
+        );
+      }
+
+      if (deps.reminderDispatcher && result.reminderJobIds.length > 0) {
+        await Promise.all(
+          result.reminderJobIds.map((jobId) =>
+            deps.reminderDispatcher!.cancelJob(jobId).catch((err) => {
+              request.log.warn(
+                { err, jobId, channelId },
+                "Failed to cancel reminder job during channel deletion",
+              );
+            }),
+          ),
+        );
+      }
+
+      await publishWorkspaceEvent(
+        valkey,
+        {
+          type: "channel.deleted",
+          workspaceId,
+          channelId,
+          data: {
+            channelId,
+            ...(result.channelType !== "private" ? { name: result.channelName } : {}),
+          },
+        },
+        request.log,
+      );
+
+      return reply.status(204).send();
     },
   );
 

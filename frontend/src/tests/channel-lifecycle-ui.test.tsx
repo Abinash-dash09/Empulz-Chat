@@ -1,14 +1,15 @@
 import React from "react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ChannelArea } from "../components/workspace/channel-area";
+import { WorkspaceSettingsView } from "../views/workspace-settings-view";
 import { queryClient } from "../lib/query-client";
 import { workspaceKeys, type ChannelDto } from "../lib/workspace-api";
 import { messageKeys } from "../lib/message-cache";
 import { useAuthStore } from "../stores/auth";
-import { handleRealtimeFrame } from "../stores/realtime";
+import { handleRealtimeFrame, setRealtimeNavigator } from "../stores/realtime";
 import { useUiStore } from "../stores/ui";
 
 const USER_ADMIN = {
@@ -258,5 +259,146 @@ describe("Channel Lifecycle UI Tests (Phase 2.2)", () => {
       workspaceKeys.channels(WS_ID),
     );
     expect(cachedAfterArchive?.[0]).toMatchObject({ archivedAt, archivedBy: USER_ADMIN.id });
+  });
+
+  it("shows Delete channel in red below Archive only for admin+, requires exact name, handles live channel.deleted, and works at 375px mobile", async () => {
+    Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 375 });
+    window.dispatchEvent(new Event("resize"));
+
+    const channel = makeChannel({ id: "ch-del-1", name: "temp-alerts" });
+    const general = makeChannel({ id: "ch-gen-1", name: "general" });
+    queryClient.setQueryData(workspaceKeys.channels(WS_ID), [general, channel]);
+
+    const deleteCalls: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        const u = String(url);
+        if (init?.method === "DELETE" && u.includes(`/channels/${channel.id}`)) {
+          deleteCalls.push({ url: u, body: JSON.parse(String(init.body ?? "{}")) });
+          return makeJsonResponse({}, 204);
+        }
+        return makeJsonResponse({ messages: [], hasMore: false, pinnedMessages: [] });
+      }),
+    );
+
+    const { unmount } = renderChannelArea(channel, USER_ADMIN.id, "admin");
+    fireEvent.click(screen.getByRole("button", { name: "Channel settings" }));
+
+    const deleteItem = await screen.findByRole("menuitem", { name: /^delete channel$/i });
+    expect(deleteItem.className).toContain("text-danger");
+    fireEvent.click(deleteItem);
+
+    expect(
+      await screen.findByText(/All messages and files in this channel will be deleted forever/i),
+    ).toBeInTheDocument();
+
+    const confirmBtn = screen.getByRole("button", { name: /^delete channel$/i });
+    expect(confirmBtn).toBeDisabled();
+
+    const input = screen.getByPlaceholderText("temp-alerts");
+    fireEvent.change(input, { target: { value: "wrong" } });
+    expect(confirmBtn).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: "temp-alerts" } });
+    expect(confirmBtn).not.toBeDisabled();
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(deleteCalls).toHaveLength(1);
+    });
+    expect(deleteCalls[0]!.body).toEqual({ name: "temp-alerts" });
+    unmount();
+
+    // Regular member does not see Delete channel
+    useAuthStore.setState({ status: "authed", user: USER_MEMBER, accessToken: "token" });
+    const { unmount: unmountMember } = renderChannelArea(channel, USER_MEMBER.id, "member");
+    fireEvent.click(screen.getByRole("button", { name: "Channel settings" }));
+    expect(screen.queryByRole("menuitem", { name: /^delete channel$/i })).not.toBeInTheDocument();
+    unmountMember();
+
+    // Live channel.deleted removes channel and navigates viewer to #general with notice
+    const navCalls: string[] = [];
+    setRealtimeNavigator((to) => {
+      navCalls.push(to);
+    });
+    queryClient.setQueryData(workspaceKeys.channels(WS_ID), [general, channel]);
+    window.history.pushState({}, "", `/w/${WS_ID}/c/${channel.id}`);
+
+    handleRealtimeFrame({
+      v: 1,
+      type: "channel.deleted",
+      workspaceId: WS_ID,
+      channelId: channel.id,
+      data: { channelId: channel.id, name: "temp-alerts" },
+    });
+
+    const remaining = queryClient.getQueryData<ChannelDto[]>(workspaceKeys.channels(WS_ID));
+    expect(remaining?.map((c) => c.id)).toEqual([general.id]);
+    expect(navCalls).toContain(`/w/${WS_ID}/c/${general.id}`);
+    expect(useUiStore.getState().toast?.message).toContain("#temp-alerts");
+    setRealtimeNavigator(null);
+  });
+
+  it("renders WorkspaceSettingsView without 'design' option and displays legacy 'design' member as None", async () => {
+    useAuthStore.setState({ status: "authed", user: USER_ADMIN, accessToken: "token" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        const u = String(url);
+        if (u.endsWith("/workspaces")) {
+          return makeJsonResponse({
+            workspaces: [
+              {
+                id: WS_ID,
+                slug: "acme",
+                name: "Acme",
+                role: "admin",
+                createdAt: "2026-11-01T00:00:00.000Z",
+              },
+            ],
+          });
+        }
+        if (u.includes("/members")) {
+          return makeJsonResponse({
+            members: [
+              {
+                id: USER_ADMIN.id,
+                displayName: USER_ADMIN.displayName,
+                avatarUrl: null,
+                role: "admin",
+                team: null,
+                joinedAt: "2026-11-01T00:00:00.000Z",
+              },
+              {
+                id: "u-legacy-design",
+                displayName: "Legacy Designer",
+                avatarUrl: null,
+                role: "member",
+                team: "design",
+                joinedAt: "2026-11-01T00:00:00.000Z",
+              },
+            ],
+          });
+        }
+        return makeJsonResponse({ invites: [], logs: [], entries: [], categories: [], roles: [] });
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={[`/w/${WS_ID}/settings`]}>
+        <QueryClientProvider client={queryClient}>
+          <Routes>
+            <Route path="/w/:workspaceId/settings" element={<WorkspaceSettingsView />} />
+          </Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    const select = (await screen.findByLabelText("Team for Legacy Designer")) as HTMLSelectElement;
+    expect(select.value).toBe("");
+    const optionValues = Array.from(select.options).map((o) => o.value);
+    expect(optionValues).not.toContain("design");
+    expect(optionValues).toEqual(["", "tech", "sales", "general"]);
   });
 });

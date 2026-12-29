@@ -4,6 +4,7 @@ import type { Pool } from "pg";
 import {
   NOTIFICATION_EMAIL_QUEUE_NAME,
   WS_PRESENCE_SNAPSHOT_LIMIT,
+  formatChannelLinksInText,
   notificationEmailJobSchema,
   renderNotificationEmail,
   type NotificationEmailJobPayload,
@@ -11,6 +12,8 @@ import {
 import {
   canAccessChannel,
   getWorkspaceOnlineUsers,
+  pickChannelLinksForBody,
+  resolvePublicChannelLinks,
   sendResendEmail,
   withTenantContext,
   type ResendEmailLogger,
@@ -152,7 +155,12 @@ export async function processNotificationEmailJob(
           mentionNames.set(r.id.toLowerCase(), r.display_name);
         }
       }
-      const bodyPreview = message.body.replace(
+      const publicLinksMap = await resolvePublicChannelLinks(client, payload.workspaceId, [
+        message.body,
+      ]);
+      const publicLinks = pickChannelLinksForBody(message.body, publicLinksMap);
+      const bodyWithChannelLinks = formatChannelLinksInText(message.body, publicLinks);
+      const bodyPreview = bodyWithChannelLinks.replace(
         UUID_MENTION_RE,
         (_full, g1?: string, g2?: string) => {
           const id = (g1 ?? g2 ?? "").toLowerCase();

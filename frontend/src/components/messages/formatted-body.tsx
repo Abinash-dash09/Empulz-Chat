@@ -7,6 +7,7 @@ import {
   type InlineNode,
   type MentionTarget,
 } from "../../lib/markdown-lite";
+import { resolveClientChannelLinks } from "../../lib/channel-links";
 
 export interface HighlightKeyword {
   keyword: string;
@@ -14,6 +15,7 @@ export interface HighlightKeyword {
 }
 
 interface FormattedBodyProps {
+  workspaceId?: string;
   body: string;
   mentionTargets?: MentionTarget[];
   channelLinks?: ChannelLinkDto[];
@@ -375,6 +377,7 @@ function renderBlock(
 }
 
 export function FormattedBody({
+  workspaceId,
   body,
   mentionTargets,
   channelLinks,
@@ -383,9 +386,13 @@ export function FormattedBody({
   onChannelClick,
   highlightKeywords,
 }: FormattedBodyProps) {
+  const effectiveChannelLinks = useMemo(
+    () => resolveClientChannelLinks(workspaceId, body, channelLinks),
+    [workspaceId, body, channelLinks],
+  );
   const blocks = useMemo(
-    () => parseMarkdownLite(body, { mentionTargets, channelLinks }),
-    [body, mentionTargets, channelLinks],
+    () => parseMarkdownLite(body, { mentionTargets, channelLinks: effectiveChannelLinks }),
+    [body, mentionTargets, effectiveChannelLinks],
   );
 
   if (blocks.length === 0) {

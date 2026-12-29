@@ -5,10 +5,12 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { WorkspaceShell } from "../views/workspace-shell";
 import { queryClient } from "../lib/query-client";
-import type { MessageDto } from "../lib/message-cache";
-import type { ChannelDto, WorkspaceDto } from "../lib/workspace-api";
+import { messageKeys, type ChannelMessageCache, type MessageDto } from "../lib/message-cache";
+import { workspaceKeys, type ChannelDto, type WorkspaceDto } from "../lib/workspace-api";
 import { useAuthStore } from "../stores/auth";
+import { handleRealtimeFrame } from "../stores/realtime";
 import { useUiStore } from "../stores/ui";
+import { FormattedBody } from "../components/messages/formatted-body";
 import { ChannelNotificationPopover } from "../components/workspace/channel-notification-popover";
 import { MessageComposer } from "../components/messages/message-composer";
 import { getMessagePreview } from "../lib/message-popup";
@@ -436,5 +438,71 @@ describe("Phase 3.3 Mentions Autocomplete & Navigation Web UI Tests", () => {
     expect(searchPill).toHaveTextContent("#engineering");
     fireEvent.click(searchPill);
     expect(onSelectChannel).toHaveBeenCalledWith(CH_SEC_ID);
+  });
+
+  it("resolves live WS private channel links immediately for authorized members while keeping #private-channel for inaccessible channels", () => {
+    const CH_NO_ACCESS_ID = "01936b8e-7c00-7000-8000-000000000099";
+    queryClient.setQueryData<ChannelDto[]>(workspaceKeys.channels(WS_ID), [
+      CHANNEL_FIXTURE,
+      { ...CHANNEL_FIXTURE, id: CH_SEC_ID, type: "private", name: "secret-ops" },
+    ]);
+    queryClient.setQueryData<ChannelMessageCache>(messageKeys.channel(WS_ID, CH_ID), {
+      messages: [],
+      hasMore: false,
+      lastSeenSeq: 0,
+    });
+
+    const liveMsgId = "01936b8e-7c00-7000-8000-000000000401";
+    handleRealtimeFrame({
+      v: 1,
+      type: "message.created",
+      workspaceId: WS_ID,
+      channelId: CH_ID,
+      data: {
+        id: liveMsgId,
+        channelId: CH_ID,
+        seq: 1,
+        authorId: USER_BOB.id,
+        author: { displayName: USER_BOB.displayName },
+        kind: "user",
+        body: `Live <#${CH_SEC_ID}> and <#${CH_NO_ACCESS_ID}>`,
+        createdAt: "2026-11-29T08:00:00.000Z",
+        editedAt: null,
+        deletedAt: null,
+        reactions: [],
+        mentions: [],
+        specialMentions: [],
+        channelLinks: [
+          { id: CH_SEC_ID, name: null, accessible: false },
+          { id: CH_NO_ACCESS_ID, name: null, accessible: false },
+        ],
+        attachments: [],
+        unfurls: [],
+      },
+    });
+
+    const cache = queryClient.getQueryData<ChannelMessageCache>(messageKeys.channel(WS_ID, CH_ID));
+    const stored = cache?.messages.find((m) => m.id === liveMsgId);
+    expect(stored?.channelLinks).toEqual([
+      { id: CH_SEC_ID, name: "secret-ops", accessible: true },
+      { id: CH_NO_ACCESS_ID, name: null, accessible: false },
+    ]);
+
+    const { container } = render(
+      <FormattedBody
+        workspaceId={WS_ID}
+        body={`Live <#${CH_SEC_ID}> and <#${CH_NO_ACCESS_ID}>`}
+        channelLinks={[
+          { id: CH_SEC_ID, name: null, accessible: false },
+          { id: CH_NO_ACCESS_ID, name: null, accessible: false },
+        ]}
+      />,
+    );
+    expect(container.querySelector('[data-testid="channel-link-pill"]')?.textContent).toBe(
+      "#secret-ops",
+    );
+    expect(container.querySelector('[data-testid="channel-link-private"]')?.textContent).toBe(
+      "#private-channel",
+    );
   });
 });

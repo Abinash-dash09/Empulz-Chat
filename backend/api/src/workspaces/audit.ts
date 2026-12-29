@@ -26,6 +26,7 @@ export interface TenantAuditParams {
     | "channel.created"
     | "channel.archived"
     | "channel.unarchived"
+    | "channel.deleted"
     | "channel.joined"
     | "channel.left"
     | "channel.member_added"

@@ -59,6 +59,7 @@ import { useRealtimeStore } from "../../stores/realtime";
 import { useUiStore } from "../../stores/ui";
 import { PresenceDot } from "../workspace/presence-dot";
 import { RolePill } from "../workspace/role-pill";
+import { resolveClientChannelLinks } from "../../lib/channel-links";
 import { FormattedBody } from "./formatted-body";
 import { GitHubUnfurlCard } from "./github-unfurl-card";
 import { GoogleDriveUnfurlCard } from "./google-drive-unfurl-card";
@@ -613,9 +614,8 @@ export function MessageList({
   const copyMessage = async (msg: CachedMessage) => {
     const { showToast } = useUiStore.getState();
     try {
-      await navigator.clipboard.writeText(
-        formatChannelLinksInText(msg.body ?? "", msg.channelLinks),
-      );
+      const links = resolveClientChannelLinks(workspaceId, msg.body, msg.channelLinks);
+      await navigator.clipboard.writeText(formatChannelLinksInText(msg.body ?? "", links));
       showToast("Message copied");
     } catch {
       showToast("Could not copy the message", "error");
@@ -1090,6 +1090,7 @@ export function MessageList({
                             <div>
                               {splitTextAndGif(msg.body).text.trim().length > 0 && (
                                 <FormattedBody
+                                  workspaceId={workspaceId}
                                   body={splitTextAndGif(msg.body).text}
                                   mentionTargets={mentionTargets}
                                   currentUserId={currentUserId}
@@ -1143,7 +1144,11 @@ export function MessageList({
                                   <p className="text-[12.5px] text-[var(--text-secondary)] whitespace-pre-wrap break-words">
                                     {formatChannelLinksInText(
                                       msg.forwardedFrom.originalSnippet,
-                                      msg.channelLinks,
+                                      resolveClientChannelLinks(
+                                        workspaceId,
+                                        msg.forwardedFrom.originalSnippet,
+                                        msg.channelLinks,
+                                      ),
                                     )}
                                   </p>
                                 </div>

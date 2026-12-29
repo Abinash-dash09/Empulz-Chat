@@ -667,6 +667,17 @@ export async function unarchiveChannel(workspaceId: string, channelId: string): 
   );
 }
 
+export async function deleteChannel(
+  workspaceId: string,
+  channelId: string,
+  name: string,
+): Promise<void> {
+  await apiClient<void>(`/workspaces/${workspaceId}/channels/${channelId}`, {
+    method: "DELETE",
+    body: JSON.stringify({ name }),
+  });
+}
+
 export async function listChannelMembers(
   workspaceId: string,
   channelId: string,

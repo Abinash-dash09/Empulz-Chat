@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatChannelLinksInText } from "@empulz/shared";
+import { resolveClientChannelLinks } from "../../lib/channel-links";
 import { Forward, Hash, Loader2, Lock, MessageSquare, Search } from "lucide-react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -109,8 +110,10 @@ export function ForwardMessageModal({
               {message.author.displayName}
             </div>
             <p className="text-[var(--text-secondary)] line-clamp-3 whitespace-pre-wrap">
-              {formatChannelLinksInText(message.body ?? "", message.channelLinks).trim() ||
-                (message.attachments?.length ? "Sent a file" : "")}
+              {formatChannelLinksInText(
+                message.body ?? "",
+                resolveClientChannelLinks(workspaceId, message.body, message.channelLinks),
+              ).trim() || (message.attachments?.length ? "Sent a file" : "")}
             </p>
           </div>
         )}

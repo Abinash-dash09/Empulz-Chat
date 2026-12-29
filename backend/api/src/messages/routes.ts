@@ -15,6 +15,7 @@ import {
   threadMessagesResponseSchema,
   extractRoleMentions,
   extractSpecialMentions,
+  formatChannelLinksInText,
   reactionEmojiSchema,
   MAX_DISTINCT_REACTIONS_PER_MESSAGE,
   Permissions,
@@ -1122,7 +1123,51 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               .map((entry) => entry.userId);
 
             if (activePushUserIds.length > 0) {
-              const trimmedBody = body.body.trim();
+              const uuidMentionRe =
+                /<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>|@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+              const mentionNameMap = new Map<string, string>();
+              if (Array.isArray(result.hydrated.user_mentions)) {
+                for (const um of result.hydrated.user_mentions) {
+                  if (um.id && um.name) {
+                    mentionNameMap.set(um.id.toLowerCase(), um.name);
+                  }
+                }
+              }
+              const missingMentionIds = new Set<string>();
+              for (const m of body.body.matchAll(uuidMentionRe)) {
+                const uid = (m[1] ?? m[2])?.toLowerCase();
+                if (uid && !mentionNameMap.has(uid)) {
+                  missingMentionIds.add(uid);
+                }
+              }
+              if (missingMentionIds.size > 0) {
+                await withTenantContext(
+                  pool,
+                  { workspaceId, userId: principal.userId },
+                  async (_tx, client) => {
+                    const uRes = await client.query<{ id: string; display_name: string }>(
+                      `SELECT id, display_name FROM users WHERE id = ANY($1::uuid[])`,
+                      [Array.from(missingMentionIds)],
+                    );
+                    for (const row of uRes.rows) {
+                      mentionNameMap.set(row.id.toLowerCase(), row.display_name);
+                    }
+                  },
+                );
+              }
+              const withChannelLinks = formatChannelLinksInText(
+                body.body,
+                result.publicChannelLinks,
+              );
+              const withUserNames = withChannelLinks.replace(
+                uuidMentionRe,
+                (_full: string, g1?: string, g2?: string) => {
+                  const id = (g1 ?? g2 ?? "").toLowerCase();
+                  const name = mentionNameMap.get(id);
+                  return name ? `@${name}` : "@user";
+                },
+              );
+              const trimmedBody = withUserNames.trim();
               const excerpt = trimmedBody
                 ? trimmedBody.length > 140
                   ? `${trimmedBody.slice(0, 137)}...`

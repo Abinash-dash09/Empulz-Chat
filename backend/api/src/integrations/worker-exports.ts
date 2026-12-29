@@ -42,6 +42,7 @@ export { isDesktopHeartbeatActive } from "../notifications/push-suppression.js";
 export { sendResendEmail, type ResendEmailLogger } from "../auth/email-queue.js";
 export { canAccessChannel, type WorkspaceRole } from "../authz/index.js";
 export { getWorkspaceOnlineUsers } from "../realtime/presence.js";
+export { pickChannelLinksForBody, resolvePublicChannelLinks } from "../messages/channel-links.js";
 export {
   EICAR_TEST_SIGNATURE,
   processMediaAttachment,

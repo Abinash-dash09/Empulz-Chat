@@ -935,25 +935,32 @@ export function WorkspaceSettingsView() {
                                 )}
                               </td>
                               <td className="py-3 px-4">
-                                {canChangeTeam ? (
-                                  <select
-                                    aria-label={`Team for ${member.displayName}`}
-                                    value={member.team ?? ""}
-                                    onChange={(e) => handleTeamChange(member.id, e.target.value)}
-                                    className="px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                                  >
-                                    <option value="">None</option>
-                                    {WORKSPACE_TEAMS.map((t) => (
-                                      <option key={t} value={t}>
-                                        {t}
-                                      </option>
-                                    ))}
-                                  </select>
-                                ) : (
-                                  <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-[var(--text-secondary)] uppercase tracking-wider">
-                                    {member.team ?? "None"}
-                                  </span>
-                                )}
+                                {(() => {
+                                  const activeTeam =
+                                    member.team &&
+                                    (WORKSPACE_TEAMS as readonly string[]).includes(member.team)
+                                      ? member.team
+                                      : "";
+                                  return canChangeTeam ? (
+                                    <select
+                                      aria-label={`Team for ${member.displayName}`}
+                                      value={activeTeam}
+                                      onChange={(e) => handleTeamChange(member.id, e.target.value)}
+                                      className="px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                    >
+                                      <option value="">None</option>
+                                      {WORKSPACE_TEAMS.map((t) => (
+                                        <option key={t} value={t}>
+                                          {t}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-[var(--text-secondary)] uppercase tracking-wider">
+                                      {activeTeam || "None"}
+                                    </span>
+                                  );
+                                })()}
                               </td>
                               <td className="py-3 px-4">
                                 <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
