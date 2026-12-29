@@ -379,11 +379,10 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
     });
     const unjoinedPublicId = pubRes.json().channel.id as string;
 
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/channels/${unjoinedPublicId}/leave`,
-      headers: authed(member.token),
-    });
+    await adminClient.query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [
+      unjoinedPublicId,
+      member.userId,
+    ]);
 
     const privRes = await app.inject({
       method: "POST",
@@ -459,6 +458,24 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
       payload: { name: "live-room", type: "public" },
     });
     const liveChId = pubRes.json().channel.id as string;
+    await adminClient.query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [
+      liveChId,
+      member.userId,
+    ]);
+
+    const privLiveRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels`,
+      headers: authed(owner.token, true),
+      payload: { name: "live-priv", type: "private" },
+    });
+    const livePrivId = privLiveRes.json().channel.id as string;
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${livePrivId}/members`,
+      headers: authed(owner.token, true),
+      payload: { userId: member.userId },
+    });
 
     const memberSock = await connectAndAuth(member.token);
     memberSock.sendJson({ type: "subscribe", workspaceId });
@@ -483,17 +500,17 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
       (m) => m.type === "message.created" && (m.data as { body?: string }).body === "Welcome live!",
     );
 
-    // 2. Member leaves live-room -> channel.member_removed stops delivery immediately
+    // 2. Admin removes member from private live-priv -> channel.member_removed stops delivery immediately
     await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/channels/${liveChId}/leave`,
-      headers: authed(member.token),
+      method: "DELETE",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${livePrivId}/members/${member.userId}`,
+      headers: authed(owner.token),
     });
     await new Promise((r) => setTimeout(r, 80));
 
     await app.inject({
       method: "POST",
-      url: `/api/v1/workspaces/${workspaceId}/channels/${liveChId}/messages`,
+      url: `/api/v1/workspaces/${workspaceId}/channels/${livePrivId}/messages`,
       headers: authed(owner.token, true),
       payload: { clientMsgId: crypto.randomUUID(), body: "After leave" },
     });
@@ -896,5 +913,71 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
 
     ownerSock.close();
     memberSock.close();
+  });
+
+  it("delivers category.updated and category.created with empty data to same-workspace members and nothing to other workspaces", async () => {
+    const { owner, member, outsider, workspaceId } = await setupWorkspaceUsers();
+    await adminClient.query(`UPDATE users SET is_super_admin = true WHERE id = $1`, [
+      outsider.userId,
+    ]);
+
+    const otherWsRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/workspaces",
+      headers: authed(outsider.token, true),
+      payload: { name: "Other WS" },
+    });
+    expect(otherWsRes.statusCode).toBe(201);
+    const otherWorkspaceId = otherWsRes.json().workspace.id as string;
+
+    const listRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/channels`,
+      headers: authed(owner.token),
+    });
+    const chans = (listRes.json().channels as Array<{ id: string }>).map((c) => c.id);
+
+    const memberSock = await connectAndAuth(member.token);
+    const otherSock = await connectAndAuth(outsider.token);
+    memberSock.sendJson({ type: "subscribe", workspaceId });
+    otherSock.sendJson({ type: "subscribe", workspaceId: otherWorkspaceId });
+    await memberSock.waitForMessage((m) => m.type === "subscribed");
+    await otherSock.waitForMessage((m) => m.type === "subscribed");
+
+    const reorderRes = await app.inject({
+      method: "PUT",
+      url: `/api/v1/workspaces/${workspaceId}/channels/order`,
+      headers: authed(owner.token, true),
+      payload: { channelIds: [...chans].reverse() },
+    });
+    expect(reorderRes.statusCode).toBe(200);
+
+    const updatedEvt = await memberSock.waitForMessage((m) => m.type === "category.updated");
+    expect(updatedEvt.workspaceId).toBe(workspaceId);
+    expect(updatedEvt.data).toEqual({});
+
+    const secretName = "Secret-Team-Alpha-99";
+    const createCatRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/categories`,
+      headers: authed(owner.token, true),
+      payload: { name: secretName },
+    });
+    expect(createCatRes.statusCode).toBe(201);
+
+    const createdEvt = await memberSock.waitForMessage((m) => m.type === "category.created");
+    expect(createdEvt.workspaceId).toBe(workspaceId);
+    expect(createdEvt.data).toEqual({});
+    expect(JSON.stringify(memberSock.messages)).not.toContain(secretName);
+
+    await new Promise((r) => setTimeout(r, 100));
+    expect(
+      otherSock.messages.some(
+        (m) => m.type === "category.updated" || m.type === "category.created",
+      ),
+    ).toBe(false);
+
+    memberSock.close();
+    otherSock.close();
   });
 });

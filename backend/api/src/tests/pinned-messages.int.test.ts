@@ -356,11 +356,10 @@ describe("Pinned Messages Integration Tests (Phase 3.2)", () => {
     const pubChannelId = await createChannel(ws.id, owner.token, "pub-pins", "public");
     const privChannelId = await createChannel(ws.id, owner.token, "priv-pins", "private");
 
-    await app.inject({
-      method: "POST",
-      url: `/api/v1/workspaces/${ws.id}/channels/${pubChannelId}/leave`,
-      headers: authed(unjoinedWsMember.token),
-    });
+    await adminClient.query(`DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2`, [
+      pubChannelId,
+      unjoinedWsMember.userId,
+    ]);
 
     const pubMsg = await postTestMessage(ws.id, pubChannelId, owner.token, "Pub message");
     const privMsg = await postTestMessage(ws.id, privChannelId, owner.token, "Priv message");

@@ -20,6 +20,7 @@ import {
   Shield,
   ShieldPlus,
   SidebarOpen,
+  Trash2,
   Users,
   Video,
   X,
@@ -38,7 +39,7 @@ import {
   createChannel,
   createOrGetDm,
   createRoleRequest,
-  joinChannel,
+  deleteChannelCategory,
   listChannelCategories,
   listRoles,
   listWorkspaceMembers,
@@ -57,6 +58,8 @@ import { ChannelOrderList } from "./channel-order-list";
 import { PresenceDot } from "./presence-dot";
 import { QuickSwitcherModal } from "./quick-switcher-modal";
 import { AvatarContent } from "../ui/avatar-content";
+
+const PROTECTED_CATEGORY_NAMES = new Set(["start here", "everyone", "tech", "sales"]);
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -156,7 +159,9 @@ export function ChannelSidebar({
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
   const [createCategoryId, setCreateCategoryId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [browseOpen, setBrowseOpen] = useState(false);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const [deleteCategoryTarget, setDeleteCategoryTarget] = useState<ChannelCategoryDto | null>(null);
+  const [isDeletingCategory, setIsDeletingCategory] = useState(false);
   const [roleRequestOpen, setRoleRequestOpen] = useState(false);
   const [selectedRoleId, setSelectedRoleId] = useState("");
   const [roleReason, setRoleReason] = useState("");
@@ -222,9 +227,6 @@ export function ChannelSidebar({
   const [chanError, setChanError] = useState<string | null>(null);
   const [isCreatingChannel, setIsCreatingChannel] = useState(false);
 
-  // Browse join state
-  const [joiningId, setJoiningId] = useState<string | null>(null);
-
   // New DM state
   const [creatingDmUserId, setCreatingDmUserId] = useState<string | null>(null);
   const [groupDmOpen, setGroupDmOpen] = useState(false);
@@ -253,11 +255,7 @@ export function ChannelSidebar({
   const sidebarChannels = joinedChannels
     .filter((c) => !c.archivedAt)
     .sort((a, b) => getChannelRank(a) - getChannelRank(b));
-  // Not in the sidebar; "Browse channels" lists them so that an admin can still unarchive one
   const archivedChannels = joinedChannels.filter((c) => c.archivedAt);
-  const unjoinedPublicChannels = channels.filter(
-    (c): c is PublicOrPrivateChannelDto => c.type === "public" && !c.isMember && !c.archivedAt,
-  );
   const dmChannels = channels.filter((c): c is DmChannelDto => c.type === "dm");
   const dmByMemberId = new Map(
     dmChannels.flatMap((dm) => (!dm.isGroupDm && dm.otherUser ? [[dm.otherUser.id, dm]] : [])),
@@ -342,19 +340,17 @@ export function ChannelSidebar({
     }
   };
 
-  const handleJoinPublic = async (channelId: string) => {
-    if (joiningId) return;
-    setJoiningId(channelId);
+  const handleDeleteCategory = async () => {
+    if (!deleteCategoryTarget || isDeletingCategory) return;
+    setIsDeletingCategory(true);
     try {
-      await joinChannel(workspace.id, channelId);
+      await deleteChannelCategory(workspace.id, deleteCategoryTarget.id);
       await queryClient.invalidateQueries({ queryKey: workspaceKeys.channels(workspace.id) });
-      setBrowseOpen(false);
-      setMainNavFilter("channel");
-      navigate(`/w/${workspace.id}/c/${channelId}`);
+      setDeleteCategoryTarget(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not join channel", "error");
+      showToast(err instanceof Error ? err.message : "Failed to delete section", "error");
     } finally {
-      setJoiningId(null);
+      setIsDeletingCategory(false);
     }
   };
 
@@ -534,7 +530,6 @@ export function ChannelSidebar({
       workspaceId={workspace.id}
       currentUserId={currentUser?.id ?? ""}
       joinedChannels={[...joinedChannels, ...dmChannels]}
-      browseableChannels={unjoinedPublicChannels}
       members={membersQuery.data ?? []}
       onSelectChannel={(targetChannelId) => {
         setMainNavFilter("channel");
@@ -902,6 +897,8 @@ export function ChannelSidebar({
               ];
 
               return groups.map((group) => {
+                const hideGroup =
+                  !isWorkspaceAdmin && group.channels.length === 0 && joinedChannels.length > 0;
                 const isCollapsed = collapsedCategories[group.id] ?? group.isCollapsedDefault;
                 const mentions = group.channels.reduce((sum, c) => sum + (c.mentionCount ?? 0), 0);
                 const hasUnread = group.channels.some((c) => c.hasUnread);
@@ -911,82 +908,104 @@ export function ChannelSidebar({
 
                 return (
                   <React.Fragment key={group.id}>
-                    <div className="group/category">
-                      <div className="flex items-center justify-between px-2 mb-1">
-                        <button
-                          type="button"
-                          aria-expanded={!isCollapsed}
-                          onClick={() =>
-                            setCollapsedCategories((prev) => ({
-                              ...prev,
-                              [group.id]: !isCollapsed,
-                            }))
-                          }
-                          className="flex items-center gap-1 text-[11.5px] font-semibold tracking-wide uppercase text-[var(--text-secondary)] hover:text-text cursor-pointer min-w-0"
-                        >
-                          <span className="truncate">{group.name}</span>
-                          {isCollapsed ? (
-                            <ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
-                          ) : (
-                            <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
-                          )}
-                          {isCollapsed && mentions > 0 && (
-                            <span
-                              data-testid={`category-mention-badge-${group.id}`}
-                              className="ml-1 px-1.5 py-0.2 rounded-full bg-mention text-mention-text text-[10px] font-bold tabular-nums"
-                            >
-                              {mentions >= 100 ? "99+" : mentions}
-                            </span>
-                          )}
-                          {isCollapsed && mentions === 0 && hasUnread && (
-                            <span
-                              data-testid={`category-unread-dot-${group.id}`}
-                              className="ml-1 h-2 w-2 rounded-full bg-primary inline-block"
-                            />
-                          )}
-                        </button>
-                        {isWorkspaceAdmin && (
+                    {!hideGroup && (
+                      <div className="group/category">
+                        <div className="flex items-center justify-between px-2 mb-1">
                           <button
                             type="button"
-                            onClick={() => {
-                              setCreateCategoryId(group.categoryId);
-                              setCreateOpen(true);
-                            }}
-                            aria-label={createLabel}
-                            title={createLabel}
-                            className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-80 group-hover/category:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+                            aria-expanded={!isCollapsed}
+                            onClick={() =>
+                              setCollapsedCategories((prev) => ({
+                                ...prev,
+                                [group.id]: !isCollapsed,
+                              }))
+                            }
+                            className="flex items-center gap-1 text-[11.5px] font-semibold tracking-wide uppercase text-[var(--text-secondary)] hover:text-text cursor-pointer min-w-0"
                           >
-                            <Plus className="h-3.5 w-3.5" />
+                            <span className="truncate">{group.name}</span>
+                            {isCollapsed ? (
+                              <ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            )}
+                            {isCollapsed && mentions > 0 && (
+                              <span
+                                data-testid={`category-mention-badge-${group.id}`}
+                                className="ml-1 px-1.5 py-0.2 rounded-full bg-mention text-mention-text text-[10px] font-bold tabular-nums"
+                              >
+                                {mentions >= 100 ? "99+" : mentions}
+                              </span>
+                            )}
+                            {isCollapsed && mentions === 0 && hasUnread && (
+                              <span
+                                data-testid={`category-unread-dot-${group.id}`}
+                                className="ml-1 h-2 w-2 rounded-full bg-primary inline-block"
+                              />
+                            )}
                           </button>
-                        )}
-                      </div>
-                      {!isCollapsed && (
-                        <div className="space-y-0.5 text-[13px] pl-1">
-                          <ChannelOrderList
-                            channels={group.channels}
-                            canReorder={isWorkspaceAdmin}
-                            onReorder={(ids) => void handleReorder(ids)}
-                            renderChannel={renderChannelItem}
-                          />
-                          {group.id === "channels" && (
-                            <>
-                              {joinedChannels.length === 0 && (
-                                <p className="px-2.5 py-1.5 text-xs text-muted">
-                                  No channels joined yet.
-                                </p>
-                              )}
+                          {isWorkspaceAdmin && (
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {group.categoryId &&
+                                !PROTECTED_CATEGORY_NAMES.has(group.name.trim().toLowerCase()) &&
+                                !group.channels.some((ch) => Boolean(ch.isDefault)) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const cat = categories.find((c) => c.id === group.categoryId);
+                                      if (cat) setDeleteCategoryTarget(cat);
+                                    }}
+                                    aria-label={`Delete section ${group.name}`}
+                                    title={`Delete section ${group.name}`}
+                                    className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-danger opacity-80 group-hover/category:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
                               <button
                                 type="button"
-                                onClick={() => setBrowseOpen(true)}
-                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] text-[13px] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                onClick={() => {
+                                  setCreateCategoryId(group.categoryId);
+                                  setCreateOpen(true);
+                                }}
+                                aria-label={createLabel}
+                                title={createLabel}
+                                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-80 group-hover/category:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
                               >
-                                <span>Browse channels</span>
+                                <Plus className="h-3.5 w-3.5" />
                               </button>
-                            </>
+                            </div>
                           )}
                         </div>
-                      )}
-                    </div>
+                        {!isCollapsed && (
+                          <div className="space-y-0.5 text-[13px] pl-1">
+                            <ChannelOrderList
+                              channels={group.channels}
+                              canReorder={isWorkspaceAdmin}
+                              onReorder={(ids) => void handleReorder(ids)}
+                              renderChannel={renderChannelItem}
+                            />
+                            {group.id === "channels" && (
+                              <>
+                                {joinedChannels.length === 0 && (
+                                  <p className="px-2.5 py-1.5 text-xs text-muted">
+                                    No channels joined yet.
+                                  </p>
+                                )}
+                                {isWorkspaceAdmin && archivedChannels.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setArchivedOpen(true)}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] text-[13px] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                  >
+                                    <span>Archived channels</span>
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {group.id === "channels" && directMessages}
                   </React.Fragment>
                 );
@@ -1100,44 +1119,53 @@ export function ChannelSidebar({
         </DialogContent>
       </Dialog>
 
-      {/* Browse Channels Dialog */}
-      <Dialog open={browseOpen} onOpenChange={setBrowseOpen}>
+      {/* Delete Section Confirmation Dialog */}
+      <Dialog
+        open={Boolean(deleteCategoryTarget)}
+        onOpenChange={(open) => {
+          if (!open && !isDeletingCategory) setDeleteCategoryTarget(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Browse channels</DialogTitle>
-            <DialogDescription>Join public channels in {workspace.name}.</DialogDescription>
+            <DialogTitle>Delete section</DialogTitle>
+            <DialogDescription>
+              {deleteCategoryTarget
+                ? `Delete section ${deleteCategoryTarget.name}? Channels inside it are not deleted. They move to Channels.`
+                : ""}
+            </DialogDescription>
           </DialogHeader>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isDeletingCategory}
+              onClick={() => setDeleteCategoryTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={isDeletingCategory}
+              onClick={() => void handleDeleteCategory()}
+            >
+              {isDeletingCategory ? "Deleting..." : "Delete section"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
+      {/* Archived Channels Dialog */}
+      <Dialog open={archivedOpen} onOpenChange={setArchivedOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Archived channels</DialogTitle>
+            <DialogDescription>
+              Open an archived channel to view it or unarchive it.
+            </DialogDescription>
+          </DialogHeader>
           <div className="space-y-2 max-h-72 overflow-y-auto">
-            {unjoinedPublicChannels.length === 0 ? (
-              <p className="text-sm text-[var(--text-muted)] py-4 text-center">
-                No unjoined public channels available.
-              </p>
-            ) : (
-              unjoinedPublicChannels.map((ch) => (
-                <div
-                  key={ch.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-medium text-sm">
-                      <Hash className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
-                      <span className="truncate">{ch.name}</span>
-                    </div>
-                    {ch.topic && (
-                      <p className="text-xs text-[var(--text-muted)] truncate">{ch.topic}</p>
-                    )}
-                  </div>
-                  <Button
-                    size="sm"
-                    onClick={() => handleJoinPublic(ch.id)}
-                    disabled={joiningId === ch.id}
-                  >
-                    {joiningId === ch.id ? "Joining..." : "Join"}
-                  </Button>
-                </div>
-              ))
-            )}
             {archivedChannels.map((ch) => (
               <div
                 key={ch.id}
@@ -1150,7 +1178,7 @@ export function ChannelSidebar({
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    setBrowseOpen(false);
+                    setArchivedOpen(false);
                     setMainNavFilter("channel");
                     navigate(`/w/${workspace.id}/c/${ch.id}`);
                   }}

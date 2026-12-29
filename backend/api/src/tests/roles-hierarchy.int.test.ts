@@ -557,16 +557,14 @@ describe("Roles Hierarchy, Super Admin & Delete Server Integration Tests", () =>
       ).statusCode,
     ).toBe(403);
 
-    // Leave: admin CAN leave; superadmin can leave if >= 2; last superadmin CANNOT leave
-    expect(
-      (
-        await app.inject({
-          method: "DELETE",
-          url: `/api/v1/workspaces/${wsId}/members/me`,
-          headers: authed(admin1.token),
-        })
-      ).statusCode,
-    ).toBe(200);
+    // Leave: member & admin CANNOT leave (403); superadmin can leave if >= 2; last superadmin CANNOT leave
+    const adminLeaveRes = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/workspaces/${wsId}/members/me`,
+      headers: authed(admin1.token),
+    });
+    expect(adminLeaveRes.statusCode).toBe(403);
+    expect(adminLeaveRes.json().error.message).toBe("Ask an admin to remove you from this server");
     expect(
       (
         await app.inject({

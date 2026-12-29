@@ -137,7 +137,7 @@ export function ChannelMembersDrawer({
   };
 
   const canModerateMembers =
-    channel.type !== "dm" &&
+    channel.type === "private" &&
     (hasRole(myRole, "admin") || ("createdBy" in channel && channel.createdBy === currentUserId));
 
   const handleRemoveMember = async (targetUserId: string, displayName: string) => {

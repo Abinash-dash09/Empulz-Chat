@@ -755,7 +755,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         {
           type: "category.created",
           workspaceId,
-          data: result.category,
+          data: {},
         },
         request.log,
       );
@@ -891,7 +891,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         {
           type: "category.updated",
           workspaceId,
-          data: result.category,
+          data: {},
         },
         request.log,
       );
@@ -977,7 +977,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         {
           type: "category.deleted",
           workspaceId,
-          data: { id: categoryId },
+          data: {},
         },
         request.log,
       );
@@ -1187,156 +1187,6 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             workspaceId,
             channelId,
             data: result.systemMessage,
-          },
-          request.log,
-        );
-      }
-
-      return reply.status(200).send({ status: "ok" });
-    },
-  );
-
-  // POST /workspaces/:workspaceId/channels/:channelId/leave (not DM; #general not leavable)
-  fastify.post(
-    "/workspaces/:workspaceId/channels/:channelId/leave",
-    {
-      ...openApiDoc({
-        tags: ["Channels"],
-        summary: "Leave a channel",
-        bearerAuth: true,
-        params: channelParamSchema,
-        response: { 200: genericOkSchema },
-      }),
-      preHandler: [requireAuth, requireWorkspaceMember],
-    },
-    async (request, reply) => {
-      const { workspaceId } = request.membership!;
-      const { channelId } = request.params as { channelId: string };
-      const principal = request.principal!;
-
-      if (!channelId || !z.string().uuid().safeParse(channelId).success) {
-        return reply.status(404).send({
-          error: { code: "NOT_FOUND", message: "Channel not found", requestId: request.id },
-        });
-      }
-
-      let shouldPublishChannelRemoved = false;
-
-      const result = await withTenantContext(
-        pool,
-        { workspaceId, userId: principal.userId },
-        async (_tx, client) => {
-          const chRes = await client.query(
-            `SELECT id, type, name, team FROM channels WHERE id = $1`,
-            [channelId],
-          );
-          const channel = chRes.rows[0];
-          if (!channel) {
-            return { error: "NOT_FOUND" };
-          }
-
-          if (channel.type === "dm") {
-            return { error: "CANNOT_LEAVE_DM" };
-          }
-
-          if (channel.name === "general") {
-            return { error: "CANNOT_LEAVE_GENERAL" };
-          }
-
-          if (channel.team !== null && hasRole(request.membership!.role, "admin")) {
-            return { error: "CANNOT_LEAVE_TEAM_CHANNEL_ADMIN" };
-          }
-
-          if (channel.type === "private" && request.membership!.role === "superadmin") {
-            return { error: "CANNOT_LEAVE_PRIVATE_SUPERADMIN" };
-          }
-
-          const delRes = await client.query(
-            `DELETE FROM channel_members WHERE channel_id = $1 AND user_id = $2 RETURNING 1`,
-            [channelId, principal.userId],
-          );
-
-          if ((delRes.rowCount ?? 0) === 0) {
-            if (channel.type === "private") {
-              return { error: "NOT_FOUND" };
-            }
-            return { error: "NOT_A_MEMBER" };
-          }
-
-          await recordTenantAuditLog(client, {
-            workspaceId,
-            actorId: principal.userId,
-            actorType: "user",
-            action: "channel.left",
-            metadata: { channelId },
-            ipAddress: request.ip,
-            userAgent: request.headers["user-agent"],
-          });
-
-          shouldPublishChannelRemoved = true;
-
-          return { status: "ok" };
-        },
-      );
-
-      if ("error" in result) {
-        if (result.error === "NOT_FOUND") {
-          return reply.status(404).send({
-            error: { code: "NOT_FOUND", message: "Channel not found", requestId: request.id },
-          });
-        }
-        if (result.error === "CANNOT_LEAVE_DM") {
-          return reply.status(400).send({
-            error: {
-              code: "BAD_REQUEST",
-              message: "Cannot leave a direct message",
-              requestId: request.id,
-            },
-          });
-        }
-        if (result.error === "CANNOT_LEAVE_GENERAL") {
-          return reply.status(400).send({
-            error: { code: "BAD_REQUEST", message: "Cannot leave #general", requestId: request.id },
-          });
-        }
-        if (result.error === "CANNOT_LEAVE_TEAM_CHANNEL_ADMIN") {
-          return reply.status(403).send({
-            error: {
-              code: "FORBIDDEN",
-              message: "Admins cannot leave team channels",
-              requestId: request.id,
-            },
-          });
-        }
-        if (result.error === "CANNOT_LEAVE_PRIVATE_SUPERADMIN") {
-          return reply.status(403).send({
-            error: {
-              code: "FORBIDDEN",
-              message: "Super admins cannot leave private channels",
-              requestId: request.id,
-            },
-          });
-        }
-        if (result.error === "NOT_A_MEMBER") {
-          return reply.status(400).send({
-            error: {
-              code: "BAD_REQUEST",
-              message: "Not a member of this channel",
-              requestId: request.id,
-            },
-          });
-        }
-      }
-
-      if (shouldPublishChannelRemoved) {
-        await publishControlEvent(
-          valkey,
-          CTRL_MEMBERSHIP_CHANNEL,
-          {
-            type: "channel.member_removed",
-            workspaceId,
-            channelId,
-            userId: principal.userId,
           },
           request.log,
         );
@@ -2583,6 +2433,9 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           if (channel.type === "dm") {
             return { error: "CANNOT_REMOVE_FROM_DM" };
           }
+          if (channel.type === "public") {
+            return { error: "CANNOT_REMOVE_FROM_PUBLIC" };
+          }
 
           if (channel.type === "private") {
             const targetRoleRes = await client.query<{ role: string }>(
@@ -2629,6 +2482,15 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             error: {
               code: "BAD_REQUEST",
               message: "Cannot remove members from direct messages",
+              requestId: request.id,
+            },
+          });
+        }
+        if (result.error === "CANNOT_REMOVE_FROM_PUBLIC") {
+          return reply.status(403).send({
+            error: {
+              code: "FORBIDDEN",
+              message: "Members cannot be removed from public channels",
               requestId: request.id,
             },
           });

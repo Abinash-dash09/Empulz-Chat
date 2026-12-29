@@ -1939,6 +1939,16 @@ export const workspaceRoutes: FastifyPluginAsync<{
       }
 
       if (isLeaving) {
+        if (callerRole !== "superadmin") {
+          return reply.status(403).send({
+            error: {
+              code: "FORBIDDEN",
+              message: "Ask an admin to remove you from this server",
+              requestId: request.id,
+            },
+          });
+        }
+
         // Leave flow: last superadmin cannot leave
         const res = await withTenantContext(
           pool,

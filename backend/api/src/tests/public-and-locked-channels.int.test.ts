@@ -393,13 +393,13 @@ describe("Public channels auto-membership, hidden locked channels, admin team ac
     });
     expect(admPostSales.statusCode).toBe(201);
 
-    // Admin cannot leave a team channel
+    // Leave channel endpoint no longer exists -> 404
     const leaveRes = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${DEFAULT_SERVER_ID}/channels/${salesTeamId}/leave`,
       headers: authed(adminUser.token),
     });
-    expect(leaveRes.statusCode).toBe(403);
+    expect(leaveRes.statusCode).toBe(404);
 
     // Changing an admin's team does NOT remove them from any team channel
     const changeTeamRes = await app.inject({

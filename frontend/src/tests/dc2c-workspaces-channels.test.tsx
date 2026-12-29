@@ -491,6 +491,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       expect(screen.queryByRole("tab", { name: /invites/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^remove$/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("combobox", { name: /^role for/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /leave workspace/i })).not.toBeInTheDocument();
       unmount();
 
       // 2. Admin view
@@ -565,14 +566,14 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
         </MemoryRouter>,
       );
       await screen.findByText("Other Member");
-      expect(screen.getByRole("button", { name: /leave workspace/i })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /leave workspace/i })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("tab", { name: /invites/i }));
       const roleSelect = await screen.findByLabelText(/^role$/i);
       expect(within(roleSelect).queryByRole("option", { name: /admin/i })).not.toBeInTheDocument();
       expect(within(roleSelect).getByRole("option", { name: /member/i })).toBeInTheDocument();
     });
 
-    it("hides Leave channel for #general and DMs, and shows it for regular channels", () => {
+    it("never shows Leave channel for #general, DMs, or regular channels", () => {
       const base = {
         workspaceId: "ws-1",
         topic: null,
@@ -617,7 +618,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
           </MemoryRouter>
         </QueryClientProvider>,
       );
-      expect(screen.getByRole("menuitem", { name: /leave channel/i })).toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: /leave channel/i })).not.toBeInTheDocument();
       // Member who is not creator cannot archive #random
       expect(
         screen.queryByRole("menuitem", { name: /^archive channel$/i }),
@@ -766,7 +767,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       });
     });
 
-    it("shows locked non-member channels in sidebar with toast and blocks direct URL access", async () => {
+    it("treats the URL of a hidden channel like one that does not exist", async () => {
       const channels: ChannelDto[] = [
         {
           id: "c-gen",
@@ -804,6 +805,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
 
       renderWithQuery(
         <MemoryRouter initialEntries={["/w/ws-1/c/c-locked"]}>
+          <LocationProbe />
           <Routes>
             <Route path="/w/:workspaceId" element={<WorkspaceShell />} />
             <Route path="/w/:workspaceId/c/:channelId" element={<WorkspaceShell />} />
@@ -818,6 +820,11 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       });
       expect(screen.queryByText(/ask an admin for access/i)).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /techies/i })).not.toBeInTheDocument();
+
+      // Each redirect mounts the shell again, so wait for the last one before using the page
+      await waitFor(() => {
+        expect(screen.getByTestId("location-probe")).toHaveTextContent("/w/ws-1/c/c-gen");
+      });
 
       const tour = await screen.findByRole("region", { name: /quick start tour/i });
       expect(tour.textContent?.toLowerCase()).not.toMatch(

@@ -8,6 +8,7 @@ import { MessageComposer } from "../components/messages/message-composer";
 import { workspaceKeys, type ChannelDto } from "../lib/workspace-api";
 import { queryClient as appQueryClient } from "../lib/query-client";
 import { useAuthStore } from "../stores/auth";
+import { useUiStore } from "../stores/ui";
 
 describe("Phase 10.3 Channel Categories, Announcement & Slow Mode UI Tests", () => {
   beforeEach(() => {
@@ -258,5 +259,547 @@ describe("Phase 10.3 Channel Categories, Announcement & Slow Mode UI Tests", () 
       "Slow mode is active. You can send another message in 15s",
     );
     expect(screen.getByRole("button", { name: /send message/i })).toBeDisabled();
+  });
+
+  it("removes Browse channels, hides empty Channels section for members (keeps for admins), and hides other team headings", () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    const commonCats = [
+      {
+        id: "cat-ev",
+        workspaceId: "ws-1",
+        name: "Everyone",
+        position: 0,
+        isCollapsedDefault: false,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: "cat-sales",
+        workspaceId: "ws-1",
+        name: "Sales",
+        position: 1,
+        isCollapsedDefault: false,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    const commonChans = [
+      {
+        id: "ch-gen",
+        workspaceId: "ws-1",
+        type: "public" as const,
+        name: "general",
+        topic: null,
+        categoryId: "cat-ev",
+        isDefault: true,
+        createdBy: "u-1",
+        isMember: true,
+        archivedAt: null,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: "ch-sales",
+        workspaceId: "ws-1",
+        type: "private" as const,
+        name: "sales-team",
+        topic: null,
+        categoryId: "cat-sales",
+        createdBy: "u-1",
+        isMember: true,
+        archivedAt: null,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+
+    // 1. Sales member with only a Sales channel: no Browse channels, empty Channels group is hidden, Direct messages stays visible, no Tech heading
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{
+              id: "ws-1",
+              slug: "acme",
+              name: "Acme",
+              role: "member",
+              createdAt: new Date().toISOString(),
+            }}
+            categories={[commonCats[1]!]}
+            channels={[commonChans[1]!]}
+            activeChannelId="ch-sales"
+            isLoading={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByRole("button", { name: /browse channels/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^channels$/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^direct message/i })).toBeInTheDocument();
+    expect(screen.getByText("Sales")).toBeInTheDocument();
+    expect(screen.queryByText("Tech")).not.toBeInTheDocument();
+
+    // 2. Tech member with general (in Channels) and techies (in Tech): sees Channels and Tech, no Sales heading
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{
+              id: "ws-1",
+              slug: "acme",
+              name: "Acme",
+              role: "member",
+              createdAt: new Date().toISOString(),
+            }}
+            categories={[
+              commonCats[0]!,
+              {
+                id: "cat-tech",
+                workspaceId: "ws-1",
+                name: "Tech",
+                position: 1,
+                isCollapsedDefault: false,
+                createdAt: new Date().toISOString(),
+              },
+            ]}
+            channels={[
+              commonChans[0]!,
+              {
+                id: "ch-tech",
+                workspaceId: "ws-1",
+                type: "private",
+                name: "techies",
+                topic: null,
+                categoryId: "cat-tech",
+                createdBy: "u-1",
+                isMember: true,
+                archivedAt: null,
+                createdAt: new Date().toISOString(),
+              },
+            ]}
+            activeChannelId="ch-gen"
+            isLoading={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: /^channels$/i })).toBeInTheDocument();
+    expect(screen.getByText("Tech")).toBeInTheDocument();
+    expect(screen.queryByText("Sales")).not.toBeInTheDocument();
+
+    // 3. Admin: always sees Channels section (even when empty) because they need the + button
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{
+              id: "ws-1",
+              slug: "acme",
+              name: "Acme",
+              role: "admin",
+              createdAt: new Date().toISOString(),
+            }}
+            categories={[commonCats[1]!]}
+            channels={[commonChans[1]!]}
+            activeChannelId="ch-sales"
+            isLoading={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: /^channels$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create channel" })).toBeInTheDocument();
+  });
+
+  it("allows admins to delete non-protected sections with confirm/cancel/error and hides delete from members and protected sections", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    useUiStore.setState({ toast: null });
+
+    let deleteShouldFail = false;
+    const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/v1/workspaces/ws-1/categories/cat-custom" && init?.method === "DELETE") {
+        if (deleteShouldFail) {
+          return {
+            ok: false,
+            status: 500,
+            headers: new Headers({ "content-type": "application/json" }),
+            json: async () => ({ error: { message: "Delete failed" } }),
+          };
+        }
+        return {
+          ok: true,
+          status: 204,
+          headers: new Headers(),
+          json: async () => ({}),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => ({ members: [], categories: [], roles: [] }),
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const categories = [
+      {
+        id: "cat-start",
+        workspaceId: "ws-1",
+        name: "Start here",
+        position: 0,
+        isCollapsedDefault: false,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: "cat-def",
+        workspaceId: "ws-1",
+        name: "Default Group",
+        position: 1,
+        isCollapsedDefault: false,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: "cat-tech",
+        workspaceId: "ws-1",
+        name: "Tech",
+        position: 2,
+        isCollapsedDefault: false,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: "cat-custom",
+        workspaceId: "ws-1",
+        name: "Projects",
+        position: 3,
+        isCollapsedDefault: false,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    const channels = [
+      {
+        id: "ch-1",
+        workspaceId: "ws-1",
+        type: "public" as const,
+        name: "general",
+        topic: null,
+        categoryId: "cat-def",
+        isDefault: true,
+        createdBy: "u-1",
+        isMember: true,
+        archivedAt: null,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+
+    // Member sees no delete buttons
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{
+              id: "ws-1",
+              slug: "acme",
+              name: "Acme",
+              role: "member",
+              createdAt: new Date().toISOString(),
+            }}
+            categories={categories}
+            channels={channels}
+            activeChannelId="ch-1"
+            isLoading={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("button", { name: /delete section/i })).not.toBeInTheDocument();
+
+    // Admin sees delete only for Projects (not Start here, Default Group with isDefault, or Tech)
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{
+              id: "ws-1",
+              slug: "acme",
+              name: "Acme",
+              role: "admin",
+              createdAt: new Date().toISOString(),
+            }}
+            categories={categories}
+            channels={channels}
+            activeChannelId="ch-1"
+            isLoading={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Delete section Start here" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Delete section Default Group" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete section Tech" })).not.toBeInTheDocument();
+    const deleteBtn = screen.getByRole("button", { name: "Delete section Projects" });
+
+    // Cancel flow
+    fireEvent.click(deleteBtn);
+    expect(
+      screen.getByText(
+        "Delete section Projects? Channels inside it are not deleted. They move to Channels.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(
+      screen.queryByText(
+        "Delete section Projects? Channels inside it are not deleted. They move to Channels.",
+      ),
+    ).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(([, i]) => (i as RequestInit | undefined)?.method === "DELETE"),
+    ).toHaveLength(0);
+
+    // Error flow
+    deleteShouldFail = true;
+    fireEvent.click(deleteBtn);
+    fireEvent.click(screen.getByRole("button", { name: "Delete section" }));
+    await waitFor(() => expect(useUiStore.getState().toast?.message).toBe("Delete failed"));
+
+    // Confirm success flow
+    deleteShouldFail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Delete section" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByText(
+          "Delete section Projects? Channels inside it are not deleted. They move to Channels.",
+        ),
+      ).not.toBeInTheDocument(),
+    );
+    expect(invalidateSpy).toHaveBeenCalled();
+  });
+
+  it("hides empty sections for members, keeps them for admins, removes deleted section heading without refresh, and refetches categories when channels key is invalidated", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let categoriesFetchCount = 0;
+    let serverCategories = [
+      {
+        id: "cat-def",
+        workspaceId: "ws-1",
+        name: "Start here",
+        position: 0,
+        isCollapsedDefault: false,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: "cat-empty",
+        workspaceId: "ws-1",
+        name: "Projects",
+        position: 1,
+        isCollapsedDefault: false,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    const channels = [
+      {
+        id: "ch-1",
+        workspaceId: "ws-1",
+        type: "public" as const,
+        name: "general",
+        topic: null,
+        categoryId: "cat-def",
+        isDefault: true,
+        createdBy: "u-1",
+        isMember: true,
+        archivedAt: null,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/v1/workspaces/ws-1/channels" && (!init?.method || init.method === "GET")) {
+        categoriesFetchCount += 1;
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({ categories: serverCategories }),
+        };
+      }
+      if (url === "/api/v1/workspaces/ws-1/categories/cat-empty" && init?.method === "DELETE") {
+        serverCategories = serverCategories.filter((c) => c.id !== "cat-empty");
+        return {
+          ok: true,
+          status: 204,
+          headers: new Headers(),
+          json: async () => ({}),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => ({ members: [], categories: [], roles: [] }),
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    // 1. Member does not see empty section heading
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{
+              id: "ws-1",
+              slug: "acme",
+              name: "Acme",
+              role: "member",
+              createdAt: new Date().toISOString(),
+            }}
+            channels={channels}
+            activeChannelId="ch-1"
+            isLoading={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("general")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /^channels$/i })).toBeInTheDocument();
+    expect(screen.queryByText("Projects")).not.toBeInTheDocument();
+
+    // Invalidating workspaceKeys.channels also refetches categories
+    const countBeforeInvalidate = categoriesFetchCount;
+    await queryClient.invalidateQueries({ queryKey: workspaceKeys.channels("ws-1") });
+    await waitFor(() => expect(categoriesFetchCount).toBeGreaterThan(countBeforeInvalidate));
+
+    // 2. Admin sees empty section heading and deleting it removes heading without refresh
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{
+              id: "ws-1",
+              slug: "acme",
+              name: "Acme",
+              role: "admin",
+              createdAt: new Date().toISOString(),
+            }}
+            channels={channels}
+            activeChannelId="ch-1"
+            isLoading={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("Projects")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Delete section Projects" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete section" }));
+
+    await waitFor(() => expect(screen.queryByText("Projects")).not.toBeInTheDocument());
+  });
+
+  it("shows Archived channels button only to admins with archived channels and opens the archived list", () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const activeOnly = [
+      {
+        id: "ch-gen",
+        workspaceId: "ws-1",
+        type: "public" as const,
+        name: "general",
+        topic: null,
+        isDefault: true,
+        createdBy: "u-1",
+        isMember: true,
+        archivedAt: null,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    const withArchived = [
+      ...activeOnly,
+      {
+        id: "ch-old",
+        workspaceId: "ws-1",
+        type: "public" as const,
+        name: "old-stuff",
+        topic: null,
+        createdBy: "u-1",
+        isMember: true,
+        archivedAt: "2026-12-02T00:00:00Z",
+        createdAt: new Date().toISOString(),
+      },
+    ];
+
+    // 1. Member with archived channels: button is hidden
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{
+              id: "ws-1",
+              slug: "acme",
+              name: "Acme",
+              role: "member",
+              createdAt: new Date().toISOString(),
+            }}
+            categories={[]}
+            channels={withArchived}
+            activeChannelId="ch-gen"
+            isLoading={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "Archived channels" })).not.toBeInTheDocument();
+
+    // 2. Admin without archived channels: button is hidden
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{
+              id: "ws-1",
+              slug: "acme",
+              name: "Acme",
+              role: "admin",
+              createdAt: new Date().toISOString(),
+            }}
+            categories={[]}
+            channels={activeOnly}
+            activeChannelId="ch-gen"
+            isLoading={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "Archived channels" })).not.toBeInTheDocument();
+
+    // 3. Admin with archived channels: button is shown and opens dialog listing only archived channels
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{
+              id: "ws-1",
+              slug: "acme",
+              name: "Acme",
+              role: "admin",
+              createdAt: new Date().toISOString(),
+            }}
+            categories={[]}
+            channels={withArchived}
+            activeChannelId="ch-gen"
+            isLoading={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const archivedBtn = screen.getByRole("button", { name: "Archived channels" });
+    fireEvent.click(archivedBtn);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("#old-stuff (archived)")).toBeInTheDocument();
+    expect(screen.queryByText("#general (archived)")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open" })).toBeInTheDocument();
   });
 });

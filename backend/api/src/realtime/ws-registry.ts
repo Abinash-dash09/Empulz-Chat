@@ -259,13 +259,15 @@ export class WsRegistry {
       if (
         event.type !== "presence.changed" &&
         event.type !== "member.status_updated" &&
-        event.type !== "workspace.member_added"
+        event.type !== "workspace.member_added" &&
+        !event.type.startsWith("category.")
       ) {
         return;
       }
+      const outgoing = event.type.startsWith("category.") ? { ...event, data: {} } : event;
       for (const entry of snapshot) {
         if (entry.channelsByWorkspace.has(event.workspaceId)) {
-          this.sendFrame(entry, event);
+          this.sendFrame(entry, outgoing);
         }
       }
       return;
