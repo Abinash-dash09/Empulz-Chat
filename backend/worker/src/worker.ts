@@ -14,6 +14,7 @@ import {
   processGitHubUnfurlJob,
   syncMemberGoogleCalendar,
 } from "@empulz/api/integrations";
+import { attachWorkerErrorHandler, BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
 
 export { createDataExportWorker, type CreateDataExportWorkerOptions } from "./export-worker.js";
 export {
@@ -152,8 +153,11 @@ export function createGitHubUnfurlWorker(
       connection: options.connection,
       concurrency: options.concurrency ?? 5,
       autorun: options.autorun ?? true,
+      ...BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS,
     },
   );
+
+  attachWorkerErrorHandler(worker, GITHUB_UNFURL_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error(
@@ -198,8 +202,11 @@ export function createGenericUnfurlWorker(
       connection: options.connection,
       concurrency: options.concurrency ?? 5,
       autorun: options.autorun ?? true,
+      ...BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS,
     },
   );
+
+  attachWorkerErrorHandler(worker, GENERIC_UNFURL_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error(
@@ -238,8 +245,11 @@ export function createGoogleCalendarSyncWorker(
       connection: options.connection,
       concurrency: options.concurrency ?? 3,
       autorun: options.autorun ?? true,
+      ...BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS,
     },
   );
+
+  attachWorkerErrorHandler(worker, GOOGLE_CALENDAR_SYNC_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error(

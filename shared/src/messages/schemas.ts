@@ -53,11 +53,13 @@ function isMentionTerminator(rest: string, matchLen: number): boolean {
 }
 
 /**
- * ReDoS-safe O(n) scanner for `@channel`, `@here`, and `@everyone` mentions.
+ * ReDoS-safe O(n) scanner for `@here` broadcast mentions.
  * Ignores fenced code blocks, inline code spans, and email/domain lookalikes.
+ * `@channel` and `@everyone` are intentionally treated as plain text.
  */
 export function extractSpecialMentions(body: string): SpecialMention[] {
   const found = new Set<SpecialMention>();
+  const activeHandles = ["here"] as const;
   let i = 0;
 
   while (i < body.length) {
@@ -79,15 +81,15 @@ export function extractSpecialMentions(body: string): SpecialMention[] {
 
     if (body[i] === "@" && (i === 0 || !isAsciiWordChar(body[i - 1]))) {
       const rest = body.slice(i + 1);
-      const lowerRest = rest.slice(0, 9).toLowerCase();
-      for (const handle of SPECIAL_MENTIONS) {
+      const lowerRest = rest.slice(0, 5).toLowerCase();
+      for (const handle of activeHandles) {
         if (lowerRest.startsWith(handle) && isMentionTerminator(rest, handle.length)) {
           found.add(handle);
           i += 1 + handle.length;
           break;
         }
       }
-      if (found.size === SPECIAL_MENTIONS.length) {
+      if (found.size === activeHandles.length) {
         break;
       }
     }
@@ -96,6 +98,82 @@ export function extractSpecialMentions(body: string): SpecialMention[] {
   }
 
   return Array.from(found);
+}
+
+const CHANNEL_LINK_TOKEN_RE = /^<#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>/i;
+
+/**
+ * ReDoS-safe O(n) scanner for `<#channelUuid>` channel links.
+ * Ignores fenced code blocks and inline code spans.
+ */
+export function extractChannelLinkIds(body: string): string[] {
+  const found = new Set<string>();
+  let i = 0;
+
+  while (i < body.length) {
+    if (body.startsWith("```", i)) {
+      const endFence = body.indexOf("```", i + 3);
+      if (endFence !== -1) {
+        i = endFence + 3;
+        continue;
+      }
+    }
+
+    if (body[i] === "`") {
+      const endCode = body.indexOf("`", i + 1);
+      if (endCode > i + 1 && !body.slice(i + 1, endCode).includes("\n")) {
+        i = endCode + 1;
+        continue;
+      }
+    }
+
+    if (body[i] === "<" && body[i + 1] === "#") {
+      const match = CHANNEL_LINK_TOKEN_RE.exec(body.slice(i, i + 40));
+      if (match) {
+        found.add(match[1]!.toLowerCase());
+        i += match[0].length;
+        continue;
+      }
+    }
+
+    i += 1;
+  }
+
+  return Array.from(found);
+}
+
+export interface ChannelLinkDto {
+  id: string;
+  name: string | null;
+  accessible: boolean;
+}
+
+export const channelLinkDtoSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().nullable(),
+  accessible: z.boolean(),
+});
+
+/**
+ * Replaces `<#channelUuid>` tokens with `#name` (or `#private-channel` when inaccessible/deleted)
+ * for plain-text contexts such as copy, forward, and message previews.
+ */
+export function formatChannelLinksInText(body: string, channelLinks?: ChannelLinkDto[]): string {
+  if (!body.includes("<#")) return body;
+  const byId = new Map<string, ChannelLinkDto>();
+  for (const link of channelLinks ?? []) {
+    byId.set(link.id.toLowerCase(), link);
+  }
+  return body.replace(
+    /<#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>/gi,
+    (_full, id: string) => {
+      const resolved = byId.get(id.toLowerCase());
+      if (resolved && resolved.accessible && resolved.name) {
+        return `#${resolved.name}`;
+      }
+      return "#private-channel";
+    },
+  );
 }
 
 /**
@@ -153,8 +231,9 @@ export function extractRoleMentions(body: string, mentionableRoleNames: string[]
 }
 
 /**
- * ReDoS-safe O(n) parser returning deduplicated broadcast (`@channel`, `@here`, `@everyone`)
+ * ReDoS-safe O(n) parser returning deduplicated broadcast (`@here`)
  * and known member mentions without regex backtracking.
+ * `@channel` and `@everyone` are intentionally treated as plain text.
  */
 export function parseMessageMentions(
   body: string,
@@ -193,7 +272,7 @@ export function parseMessageMentions(
       const lowerHead = rest.slice(0, 9).toLowerCase();
       let matched = false;
 
-      for (const handle of SPECIAL_MENTIONS) {
+      for (const handle of ["here"] as const) {
         if (lowerHead.startsWith(handle) && isMentionTerminator(rest, handle.length)) {
           specialSet.add(handle);
           i += 1 + handle.length;
@@ -643,6 +722,7 @@ export const sharedMessageDtoSchema = z.object({
   mentions: z.array(z.string().uuid()).optional(),
   specialMentions: z.array(specialMentionSchema).optional(),
   parsedMentions: z.array(parsedMentionDtoSchema).optional(),
+  channelLinks: z.array(channelLinkDtoSchema).optional(),
   attachments: z
     .array(
       z.object({
@@ -681,6 +761,7 @@ export interface SearchMessageItemDto {
   createdAt: Date | string;
   editedAt: Date | string | null;
   attachments?: AttachmentDto[];
+  channelLinks?: ChannelLinkDto[];
 }
 
 export interface SearchMessagesResponseDto {

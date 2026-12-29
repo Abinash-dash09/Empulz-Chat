@@ -638,4 +638,69 @@ describe("Phase 3.1 Message Threads Web UI Tests", () => {
     expect(screen.getByTestId(`thread-reply-pill-${MSG_PARENT_2}`)).toHaveTextContent("2 replies");
     expect(within(drawer).getByText("2 replies")).toBeInTheDocument();
   });
+
+  it("pressing Escape on an open photo lightbox in a thread closes only the photo, not the thread", async () => {
+    const parentWithPhoto = {
+      ...INITIAL_MESSAGES[0]!,
+      attachments: [
+        {
+          id: "t-single-img",
+          fileName: "thread-pic.png",
+          fileSize: 256,
+          mimeType: "image/png",
+          url: "/api/v1/storage/files/ws-1--thread-pic.png",
+          thumbnailUrl: null,
+          quarantineStatus: "clean" as const,
+          createdAt: "2026-11-28T10:00:00.000Z",
+        },
+      ],
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        const u = String(url);
+        if (u === "/api/v1/workspaces") {
+          return makeJsonResponse({ workspaces: [WORKSPACE_FIXTURE] });
+        }
+        if (u === `/api/v1/workspaces/${WS_ID}/channels`) {
+          return makeJsonResponse({ channels: [CHANNEL_FIXTURE] });
+        }
+        if (u === `/api/v1/workspaces/${WS_ID}/members`) {
+          return makeJsonResponse({
+            members: [
+              {
+                id: USER_1.id,
+                displayName: USER_1.displayName,
+                role: "member",
+                joinedAt: "2026-11-01",
+              },
+            ],
+          });
+        }
+        if (u.includes(`/messages/${MSG_PARENT_1}/thread`)) {
+          return makeJsonResponse({
+            parentMessage: parentWithPhoto,
+            replies: [],
+            nextCursor: null,
+          });
+        }
+        if (u.includes(`/channels/${CH_ID}/messages`)) {
+          return makeJsonResponse({ messages: [parentWithPhoto], hasMore: false });
+        }
+        return makeJsonResponse({});
+      }),
+    );
+
+    renderShell();
+    fireEvent.click(await screen.findByTestId(`thread-reply-pill-${MSG_PARENT_1}`));
+    const drawer = await screen.findByTestId("thread-drawer");
+
+    fireEvent.click(await within(drawer).findByRole("button", { name: "Preview thread-pic.png" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    // Pressing Escape closes the photo dialog, keeping ThreadDrawer open
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByTestId("thread-drawer")).toBeInTheDocument();
+  });
 });

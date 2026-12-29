@@ -32,6 +32,7 @@ import {
   ChevronDown,
   Clock,
   FileText,
+  Hash,
   Link2,
   List,
   ListOrdered,
@@ -52,7 +53,8 @@ import {
   listWorkspaceCommands,
   type SlashCommandItemDto,
 } from "../../lib/commands-api";
-import type { WorkspaceMemberDto } from "../../lib/workspace-api";
+import { queryClient } from "../../lib/query-client";
+import { workspaceKeys, type ChannelDto, type WorkspaceMemberDto } from "../../lib/workspace-api";
 import { useRealtimeStore } from "../../stores/realtime";
 import { PresenceDot } from "../workspace/presence-dot";
 import { EmojiPicker } from "./emoji-picker";
@@ -65,17 +67,15 @@ import { AvatarContent } from "../ui/avatar-content";
 import { parseMarkdownToTipTapContent, serializeTipTapToMarkdown } from "../../lib/tiptap-markdown";
 
 type MentionOption =
-  | { kind: "broadcast"; handle: "channel" | "here"; description: string }
-  | { kind: "member"; member: WorkspaceMemberDto };
+  | { kind: "broadcast"; handle: "here"; description: string }
+  | { kind: "member"; member: WorkspaceMemberDto }
+  | { kind: "channel"; channel: ChannelDto };
 
 const BROADCAST_MENTION_OPTIONS: Array<{
   kind: "broadcast";
-  handle: "channel" | "here";
+  handle: "here";
   description: string;
-}> = [
-  { kind: "broadcast", handle: "channel", description: "Notify everyone in this channel" },
-  { kind: "broadcast", handle: "here", description: "Notify active members in this channel" },
-];
+}> = [{ kind: "broadcast", handle: "here", description: "Notify active members in this channel" }];
 
 export interface MessageComposerHandle {
   addFiles: (files: File[]) => void;
@@ -110,6 +110,7 @@ interface MessageComposerProps {
   isMember: boolean;
   isJoining: boolean;
   members: WorkspaceMemberDto[];
+  channels?: ChannelDto[];
   typingNames: string[];
   onTypingActivity?: () => void;
   onJoinChannel: () => Promise<void>;
@@ -449,6 +450,7 @@ export function MessageComposer({
   isMember,
   isJoining,
   members,
+  channels,
   typingNames,
   onTypingActivity,
   onJoinChannel,
@@ -522,6 +524,27 @@ export function MessageComposer({
   const [isDragOver, setIsDragOver] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [cachedChannels, setCachedChannels] = useState<ChannelDto[]>(() =>
+    workspaceId
+      ? (queryClient.getQueryData<ChannelDto[]>(workspaceKeys.channels(workspaceId)) ?? [])
+      : [],
+  );
+  useEffect(() => {
+    if (channels || !workspaceId) return;
+    const sync = () => {
+      setCachedChannels(
+        queryClient.getQueryData<ChannelDto[]>(workspaceKeys.channels(workspaceId)) ?? [],
+      );
+    };
+    sync();
+    return queryClient.getQueryCache().subscribe(sync);
+  }, [channels, workspaceId]);
+  const availableChannels = useMemo(
+    () => (channels ?? cachedChannels).filter((c) => c.type !== "dm" && !c.archivedAt),
+    [channels, cachedChannels],
+  );
+  const resolveChannelName = (cid: string) =>
+    availableChannels.find((c) => c.id === cid)?.name ?? null;
   const isTimedOut = Boolean(timeoutUntil && new Date(timeoutUntil).getTime() > nowMs);
   const canAttachFiles =
     Boolean(workspaceId) &&
@@ -641,7 +664,9 @@ export function MessageComposer({
   });
 
   const editor = useEditor({
-    content: initialBody ? parseMarkdownToTipTapContent(initialBody) : undefined,
+    content: initialBody
+      ? parseMarkdownToTipTapContent(initialBody, resolveChannelName)
+      : undefined,
     extensions: [
       StarterKit.configure({
         heading: {
@@ -702,7 +727,12 @@ export function MessageComposer({
             "inline-flex items-center rounded px-1 py-0.2 bg-[var(--accent-primary-soft)] text-primary font-medium",
         },
         renderLabel({ node }) {
-          return `@${node.attrs.label ?? node.attrs.id ?? ""}`;
+          const id = String(node.attrs.id ?? "");
+          if (id.startsWith("channel:")) {
+            const cid = id.slice("channel:".length);
+            return String(node.attrs.label ?? `#${resolveChannelName(cid) ?? "channel"}`);
+          }
+          return `@${node.attrs.label ?? id}`;
         },
       }),
     ],
@@ -1003,7 +1033,7 @@ export function MessageComposer({
     editor
       .chain()
       .setMeta("addToHistory", false)
-      .setContent(parseMarkdownToTipTapContent(body), { emitUpdate: false })
+      .setContent(parseMarkdownToTipTapContent(body, resolveChannelName), { emitUpdate: false })
       .run();
     requestAnimationFrame(() => {
       editor.commands.focus("end");
@@ -1058,8 +1088,12 @@ export function MessageComposer({
       .filter((m) => m.displayName.toLowerCase().includes(q))
       .slice(0, 8)
       .map((member) => ({ kind: "member" as const, member }));
-    return [...broadcasts, ...matchingMembers];
-  }, [members, mentionQuery]);
+    const matchingChannels: MentionOption[] = availableChannels
+      .filter((c) => (c.name ?? "").toLowerCase().includes(q))
+      .slice(0, 6)
+      .map((channel) => ({ kind: "channel" as const, channel }));
+    return [...broadcasts, ...matchingMembers, ...matchingChannels];
+  }, [availableChannels, members, mentionQuery]);
 
   const showMentionsPopup = Boolean(mentionQuery && mentionOptions.length > 0);
 
@@ -1102,7 +1136,7 @@ export function MessageComposer({
       editor
         .chain()
         .focus()
-        .setContent(parseMarkdownToTipTapContent(next), { emitUpdate: false })
+        .setContent(parseMarkdownToTipTapContent(next, resolveChannelName), { emitUpdate: false })
         .setTextSelection(Number.MAX_SAFE_INTEGER)
         .run();
     }
@@ -1129,8 +1163,18 @@ export function MessageComposer({
 
   const insertMentionOption = (option: MentionOption) => {
     if (!mentionQuery) return;
-    const label = option.kind === "broadcast" ? option.handle : option.member.displayName;
-    const mentionId = option.kind === "broadcast" ? option.handle : option.member.id;
+    const label =
+      option.kind === "broadcast"
+        ? option.handle
+        : option.kind === "channel"
+          ? `#${option.channel.name}`
+          : option.member.displayName;
+    const mentionId =
+      option.kind === "broadcast"
+        ? option.handle
+        : option.kind === "channel"
+          ? `channel:${option.channel.id}`
+          : option.member.id;
 
     if (editor) {
       const textBefore = getEditorTextBeforeCursor(editor);
@@ -1151,7 +1195,7 @@ export function MessageComposer({
     } else {
       const prefix = body.slice(0, mentionQuery.startIndex);
       const suffix = body.slice(mentionQuery.endIndex);
-      const inserted = `@${label} `;
+      const inserted = option.kind === "channel" ? `<#${option.channel.id}> ` : `@${label} `;
       const nextBody = `${prefix}${inserted}${suffix}`;
       setBody(nextBody);
       setCursorPos(prefix.length + inserted.length);
@@ -1465,7 +1509,9 @@ export function MessageComposer({
         if (editor) {
           editor
             .chain()
-            .setContent(parseMarkdownToTipTapContent(val), { emitUpdate: false })
+            .setContent(parseMarkdownToTipTapContent(val, resolveChannelName), {
+              emitUpdate: false,
+            })
             .setTextSelection(
               Math.min(
                 sel !== undefined ? sel + 1 : Number.MAX_SAFE_INTEGER,
@@ -1864,6 +1910,27 @@ export function MessageComposer({
                     <span className="font-mono font-semibold shrink-0">@{option.handle}</span>
                     <span className="text-[11px] text-[var(--text-muted)] truncate">
                       {option.description}
+                    </span>
+                  </button>
+                );
+              }
+              if (option.kind === "channel") {
+                const ch = option.channel;
+                return (
+                  <button
+                    key={`channel-${ch.id}`}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => insertMentionOption(option)}
+                    className={rowClass}
+                  >
+                    <span className="h-5 w-5 rounded bg-[var(--accent-primary-soft)] text-primary flex items-center justify-center shrink-0">
+                      <Hash className="h-3 w-3" aria-hidden="true" />
+                    </span>
+                    <span className="font-medium truncate">#{ch.name}</span>
+                    <span className="text-[11px] text-[var(--text-muted)] ml-auto shrink-0">
+                      Channel
                     </span>
                   </button>
                 );

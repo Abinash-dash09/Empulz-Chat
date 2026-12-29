@@ -158,7 +158,7 @@ export function ChannelNotificationPopover({
           >
             <div>
               <div className="font-medium text-text">@Mentions Only</div>
-              <div className="text-[11px] text-muted">Only @mentions, @roles, and @everyone</div>
+              <div className="text-[11px] text-muted">Only @mentions and @roles</div>
             </div>
             {pref.level === "mentions_only" && (
               <Check className="h-3.5 w-3.5 text-forest shrink-0 mt-0.5" />

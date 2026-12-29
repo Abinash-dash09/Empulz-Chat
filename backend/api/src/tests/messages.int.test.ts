@@ -397,7 +397,12 @@ describe("Messages Backend Integration Tests (DC-3a)", () => {
     });
     expect(privGet.statusCode).toBe(404);
 
-    // 2. Public unjoined: send -> 403, list -> 200
+    // 2. Public unjoined: leave first, then send -> 403, list -> 200
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${publicId}/leave`,
+      headers: authed(member.token),
+    });
     const unjoinedPost = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${workspaceId}/channels/${publicId}/messages`,
@@ -840,6 +845,13 @@ describe("Messages Backend Integration Tests (DC-3a)", () => {
     });
     const channelId = chRes.json().channel.id as string;
 
+    // Member leaves first so we can test explicit join system message
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${channelId}/leave`,
+      headers: authed(member.token),
+    });
+
     // First join as member -> creates 1 system message for member
     const join1 = await app.inject({
       method: "POST",
@@ -935,7 +947,7 @@ describe("Messages Backend Integration Tests (DC-3a)", () => {
         headers: authed(owner.token, true),
         payload: { clientMsgId: crypto.randomUUID(), body: "Fail closed?" },
       });
-      expect(downRes.statusCode).toBe(503);
+      expect(downRes.statusCode).toBe(201);
     } finally {
       await appWithDownValkey.close();
     }

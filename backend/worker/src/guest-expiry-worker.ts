@@ -2,6 +2,11 @@ import { Queue, Worker } from "bullmq";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { purgeExpiredGuestMemberships } from "@empulz/api/integrations";
+import {
+  attachQueueErrorHandler,
+  attachWorkerErrorHandler,
+  BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS,
+} from "./bullmq.js";
 import type { WorkerLogger } from "./worker.js";
 
 export const GUEST_EXPIRY_QUEUE_NAME = "guest-membership-expiry";
@@ -16,6 +21,7 @@ export interface CreateGuestExpiryWorkerOptions {
 
 export async function registerGuestExpiryCron(connection: Redis): Promise<Queue> {
   const queue = new Queue(GUEST_EXPIRY_QUEUE_NAME, { connection });
+  attachQueueErrorHandler(queue, GUEST_EXPIRY_QUEUE_NAME);
   await queue.upsertJobScheduler(
     "hourly-guest-expiry",
     { pattern: "0 * * * *" },
@@ -34,8 +40,11 @@ export function createGuestExpiryWorker(options: CreateGuestExpiryWorkerOptions)
       connection: options.connection,
       concurrency: 1,
       autorun: options.autorun ?? true,
+      ...BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS,
     },
   );
+
+  attachWorkerErrorHandler(worker, GUEST_EXPIRY_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error({ jobId: job?.id, err }, "Guest membership expiry job failed");

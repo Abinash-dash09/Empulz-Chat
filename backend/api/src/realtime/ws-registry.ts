@@ -272,6 +272,16 @@ export class WsRegistry {
     }
 
     const channelId = event.channelId;
+    if (event.type === "channel.deleted") {
+      for (const entry of snapshot) {
+        const channelMap = entry.channelsByWorkspace.get(event.workspaceId);
+        if (channelMap) {
+          channelMap.delete(channelId);
+          this.sendFrame(entry, event);
+        }
+      }
+      return;
+    }
     const senderUserId =
       event.type === "typing.started"
         ? (event.data as { userId?: string } | undefined)?.userId

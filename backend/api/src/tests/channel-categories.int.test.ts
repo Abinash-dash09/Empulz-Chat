@@ -252,7 +252,7 @@ describe("Phase 10.1 Channel Categories, Announcement Channels & Slow Mode Integ
     expect(memberList.find((c) => c.id === b)?.unreadCount).toBe(0);
   });
 
-  it("migration 0048 archives the unused channels in the default server only", async () => {
+  it("migration 0050 archives the unused channels in the default server only", async () => {
     const user = await signupUser("owner-mig@empulz.local", "Owner");
     const otherId = crypto.randomUUID();
     for (const [id, slug] of [
@@ -271,7 +271,7 @@ describe("Phase 10.1 Channel Categories, Announcement Channels & Slow Mode Integ
     }
     await adminClient.query(
       fs.readFileSync(
-        new URL("../../drizzle/0048_archive_unused_default_channels.sql", import.meta.url),
+        new URL("../../drizzle/0050_archive_unused_default_channels.sql", import.meta.url),
         "utf8",
       ),
     );

@@ -3,6 +3,7 @@ import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { GDRIVE_UNFURL_QUEUE_NAME, type GDriveUnfurlJobPayload } from "@empulz/shared";
 import { processGoogleDriveUnfurlJob } from "@empulz/api/integrations";
+import { attachWorkerErrorHandler, BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
 import type { WorkerLogger } from "./worker.js";
 
 export interface CreateGoogleDriveUnfurlWorkerOptions {
@@ -40,8 +41,11 @@ export function createGoogleDriveUnfurlWorker(
       connection: options.connection,
       concurrency: options.concurrency ?? 5,
       autorun: options.autorun ?? true,
+      ...BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS,
     },
   );
+
+  attachWorkerErrorHandler(worker, GDRIVE_UNFURL_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error(

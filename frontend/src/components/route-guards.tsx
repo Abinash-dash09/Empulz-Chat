@@ -78,6 +78,8 @@ function ServerUnreachable() {
 
 export function ProtectedRoute({ children }: { children?: React.ReactNode }) {
   const status = useAuthStore((s) => s.status);
+  const user = useAuthStore((s) => s.user);
+  const emailVerificationRequired = useAuthStore((s) => s.emailVerificationRequired);
   const sessionCheckFailed = useAuthStore((s) => s.sessionCheckFailed);
   const location = useLocation();
 
@@ -95,6 +97,10 @@ export function ProtectedRoute({ children }: { children?: React.ReactNode }) {
     const safeNext = sanitizeNext(currentPath);
     const target = safeNext === "/" ? "/login" : `/login?next=${encodeURIComponent(safeNext)}`;
     return <Navigate to={target} replace />;
+  }
+
+  if (emailVerificationRequired && user && !user.emailVerified) {
+    return <Navigate to="/verify-email" replace />;
   }
 
   return children ? <>{children}</> : <Outlet />;

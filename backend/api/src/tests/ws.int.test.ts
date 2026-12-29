@@ -379,6 +379,12 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
     });
     const unjoinedPublicId = pubRes.json().channel.id as string;
 
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${unjoinedPublicId}/leave`,
+      headers: authed(member.token),
+    });
+
     const privRes = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${workspaceId}/channels`,

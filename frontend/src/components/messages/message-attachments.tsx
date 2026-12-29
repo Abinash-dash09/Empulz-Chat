@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
   Download,
   FileArchive,
   FileText,
+  Loader2,
   RotateCcw,
   ZoomIn,
   ZoomOut,
@@ -16,7 +17,7 @@ import {
 } from "@empulz/shared";
 import { HEALTH_BASE_URL } from "../../lib/env";
 import { rememberDownload } from "../../lib/downloads";
-import type { AttachmentDto } from "../../lib/message-cache";
+import type { AttachmentDto, CachedMessage } from "../../lib/message-cache";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 
@@ -51,51 +52,190 @@ export interface ImagePreview {
   startId: string;
 }
 
-/** One photo in full, with arrows (also on the keyboard) to the others of the same message. */
+/** Collects previewable, non-infected, safe-URL photos from visible confirmed messages in display order. */
+export function collectMessagePhotos(
+  messages: ReadonlyArray<
+    Pick<CachedMessage, "id" | "deletedAt" | "optimisticStatus" | "attachments">
+  >,
+  hiddenMessageIds?: readonly string[],
+): AttachmentDto[] {
+  const hidden = hiddenMessageIds?.length ? new Set(hiddenMessageIds) : null;
+  const photos: AttachmentDto[] = [];
+  for (const msg of messages) {
+    if (
+      msg.deletedAt ||
+      msg.optimisticStatus === "pending" ||
+      msg.optimisticStatus === "failed" ||
+      hidden?.has(msg.id)
+    ) {
+      continue;
+    }
+    for (const att of msg.attachments ?? []) {
+      if (
+        isPreviewImageMimeType(att.mimeType) &&
+        att.quarantineStatus !== "infected" &&
+        sanitizeAttachmentUrl(att.url)
+      ) {
+        photos.push(att);
+      }
+    }
+  }
+  return photos;
+}
+
+export interface ImageLightboxProps {
+  images: AttachmentDto[];
+  startId?: string;
+  currentId?: string;
+  onSelectId?: (id: string) => void;
+  hasMoreOlder?: boolean;
+  isLoadingOlder?: boolean;
+  onLoadOlder?: () => void;
+  workspaceId?: string;
+  onClose: () => void;
+}
+
+/** Full-screen photo viewer with prev/next navigation, keyboard/swipe support, zoom, and download. */
 export function ImageLightbox({
   images,
   startId,
+  currentId,
+  onSelectId,
+  hasMoreOlder = false,
+  isLoadingOlder = false,
+  onLoadOlder,
   workspaceId,
   onClose,
-}: ImagePreview & { workspaceId?: string; onClose: () => void }) {
-  const [index, setIndex] = useState(() =>
-    Math.max(
-      0,
-      images.findIndex((image) => image.id === startId),
-    ),
-  );
+}: ImageLightboxProps) {
+  const [internalId, setInternalId] = useState<string>(() => startId ?? images[0]?.id ?? "");
+  const activeId = currentId ?? internalId;
   const [zoom, setZoom] = useState(100);
-  const image = images[index];
+  const [prevActiveId, setPrevActiveId] = useState(activeId);
+  if (activeId !== prevActiveId) {
+    setPrevActiveId(activeId);
+    if (zoom !== 100) setZoom(100);
+  }
+
+  const touchStartRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
+  const dialogContentRef = useRef<HTMLDivElement>(null);
+
+  const currentIndex = images.findIndex((image) => image.id === activeId);
+  const image = currentIndex >= 0 ? images[currentIndex] : undefined;
   const url = image && sanitizeAttachmentUrl(image.url);
+
+  const canPrev = currentIndex > 0 || (currentIndex === 0 && hasMoreOlder && Boolean(onLoadOlder));
+  const canNext = currentIndex >= 0 && currentIndex < images.length - 1;
+
+  // Keep keyboard focus inside the dialog if an arrow button unmounts while focused
+  useEffect(() => {
+    const content = dialogContentRef.current;
+    if (!content) return;
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl !== document.body && !content.contains(activeEl)) {
+      return;
+    }
+    if (!content.contains(activeEl)) {
+      content.focus({ preventScroll: true });
+    }
+  }, [canPrev, canNext, activeId]);
+
   if (!image || !url) return null;
 
-  const hasMany = images.length > 1;
-  const step = (by: number) => {
-    setIndex((current) => (current + by + images.length) % images.length);
+  const selectId = (nextId: string) => {
+    if (onSelectId) {
+      onSelectId(nextId);
+    } else {
+      setInternalId(nextId);
+    }
     setZoom(100);
   };
+
+  const goPrev = () => {
+    if (currentIndex > 0) {
+      const target = images[currentIndex - 1];
+      if (target) selectId(target.id);
+    } else if (currentIndex === 0 && hasMoreOlder && onLoadOlder && !isLoadingOlder) {
+      onLoadOlder();
+    }
+  };
+
+  const goNext = () => {
+    if (currentIndex >= 0 && currentIndex < images.length - 1) {
+      const target = images[currentIndex + 1];
+      if (target) selectId(target.id);
+    }
+  };
+
   const arrowClass =
-    "absolute top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring";
+    "absolute top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring";
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="max-w-3xl"
+        ref={dialogContentRef}
+        tabIndex={-1}
+        className="max-w-3xl focus:outline-none"
         onKeyDown={(event) => {
-          if (!hasMany || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
-          event.preventDefault();
-          step(event.key === "ArrowLeft" ? -1 : 1);
+          if (event.key === "ArrowLeft") {
+            if (!canPrev || isLoadingOlder) return;
+            event.preventDefault();
+            goPrev();
+          } else if (event.key === "ArrowRight") {
+            if (!canNext) return;
+            event.preventDefault();
+            goNext();
+          }
         }}
       >
         <DialogHeader>
           <DialogTitle className="truncate text-sm">{image.fileName}</DialogTitle>
-          <DialogDescription aria-live="polite">
-            {hasMany && `${index + 1} of ${images.length} · `}
-            {formatAttachmentSize(image.fileSize)}
-          </DialogDescription>
+          <DialogDescription>{formatAttachmentSize(image.fileSize)}</DialogDescription>
+          <span className="sr-only" aria-live="polite">
+            {image.fileName}, {formatAttachmentSize(image.fileSize)}
+          </span>
         </DialogHeader>
         <div className="space-y-3">
-          <div className="relative">
+          <div
+            className="relative"
+            onTouchStart={(event) => {
+              if ((!canPrev && !canNext) || zoom !== 100 || event.touches.length !== 1) {
+                touchStartRef.current = null;
+                return;
+              }
+              const touch = event.touches[0]!;
+              touchStartRef.current = { x: touch.clientX, y: touch.clientY, active: true };
+            }}
+            onTouchMove={(event) => {
+              if (event.touches.length > 1) {
+                touchStartRef.current = null;
+              }
+            }}
+            onTouchEnd={(event) => {
+              const start = touchStartRef.current;
+              touchStartRef.current = null;
+              if (
+                !start?.active ||
+                (!canPrev && !canNext) ||
+                zoom !== 100 ||
+                event.changedTouches.length !== 1
+              ) {
+                return;
+              }
+              const touch = event.changedTouches[0]!;
+              const dx = touch.clientX - start.x;
+              const dy = touch.clientY - start.y;
+              if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)) {
+                if (dx < 0) {
+                  if (canNext) goNext();
+                } else if (canPrev && !isLoadingOlder) {
+                  goPrev();
+                }
+              }
+            }}
+            onTouchCancel={() => {
+              touchStartRef.current = null;
+            }}
+          >
             <div className="flex h-[60vh] items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 overflow-auto">
               <img
                 key={image.id}
@@ -105,25 +245,31 @@ export function ImageLightbox({
                 className="max-h-full max-w-full object-contain rounded"
               />
             </div>
-            {hasMany && (
-              <>
-                <button
-                  type="button"
-                  aria-label="Previous photo"
-                  onClick={() => step(-1)}
-                  className={`${arrowClass} left-2`}
-                >
+            {canPrev && (
+              <button
+                type="button"
+                aria-label="Previous photo"
+                aria-busy={isLoadingOlder || undefined}
+                disabled={isLoadingOlder}
+                onClick={goPrev}
+                className={`${arrowClass} left-2`}
+              >
+                {isLoadingOlder ? (
+                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                ) : (
                   <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next photo"
-                  onClick={() => step(1)}
-                  className={`${arrowClass} right-2`}
-                >
-                  <ChevronRight className="h-5 w-5" aria-hidden="true" />
-                </button>
-              </>
+                )}
+              </button>
+            )}
+            {canNext && (
+              <button
+                type="button"
+                aria-label="Next photo"
+                onClick={goNext}
+                className={`${arrowClass} right-2`}
+              >
+                <ChevronRight className="h-5 w-5" aria-hidden="true" />
+              </button>
             )}
           </div>
           <div className="flex items-center justify-between gap-2">

@@ -1,3 +1,5 @@
+import type { ChannelLinkDto } from "@empulz/shared";
+
 export interface MentionTarget {
   userId: string;
   displayName: string;
@@ -12,7 +14,8 @@ export type InlineNode =
   | { type: "inline_code"; value: string }
   | { type: "link"; href: string; label: string }
   | { type: "mention"; displayName: string; userId?: string }
-  | { type: "broadcast_mention"; handle: "channel" | "here" | "everyone" };
+  | { type: "broadcast_mention"; handle: "channel" | "here" | "everyone" }
+  | { type: "channel_link"; channelId: string; channelName: string | null; accessible: boolean };
 
 export type BlockNode =
   | { type: "paragraph"; inlines: InlineNode[] }
@@ -24,6 +27,7 @@ export type BlockNode =
 
 export interface ParseMarkdownOptions {
   mentionTargets?: MentionTarget[];
+  channelLinks?: ChannelLinkDto[];
 }
 
 /**
@@ -86,6 +90,10 @@ export function parseInlineNodes(input: string, options?: ParseMarkdownOptions):
   const targets = [...(options?.mentionTargets ?? [])]
     .filter((t) => t.displayName.trim().length > 0)
     .sort((a, b) => b.displayName.length - a.displayName.length);
+  const channelLinkMap = new Map<string, ChannelLinkDto>();
+  for (const link of options?.channelLinks ?? []) {
+    channelLinkMap.set(link.id.toLowerCase(), link);
+  }
 
   let i = 0;
   while (i < input.length) {
@@ -204,10 +212,29 @@ export function parseInlineNodes(input: string, options?: ParseMarkdownOptions):
       }
     }
 
-    // 7. Mentions (@channel/@here/@everyone broadcast mentions and @DisplayName user mentions)
+    // 6.5 Channel links (<#uuid>)
+    if (input[i] === "<" && input[i + 1] === "#") {
+      const chMatch = input
+        .slice(i, i + 40)
+        .match(/^<#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>/i);
+      if (chMatch) {
+        const channelId = chMatch[1]!.toLowerCase();
+        const resolved = channelLinkMap.get(channelId);
+        nodes.push({
+          type: "channel_link",
+          channelId: resolved?.id ?? chMatch[1]!,
+          channelName: resolved?.accessible && resolved.name ? resolved.name : null,
+          accessible: Boolean(resolved?.accessible && resolved.name),
+        });
+        i += chMatch[0].length;
+        continue;
+      }
+    }
+
+    // 7. Mentions (@here broadcast mentions and @DisplayName user mentions)
     if (input[i] === "@" && (i === 0 || !isWordChar(input[i - 1]))) {
       const rest = input.slice(i + 1);
-      const broadcastHandle = (["channel", "here", "everyone"] as const).find((handle) => {
+      const broadcastHandle = (["here"] as const).find((handle) => {
         if (!rest.startsWith(handle)) return false;
         const nextChar = rest[handle.length];
         if (!nextChar) return true;

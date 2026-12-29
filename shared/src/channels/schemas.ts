@@ -99,6 +99,7 @@ export const createChannelSchema = z
 export const updateChannelSchema = z
   .object({
     name: channelNameSchema.optional(),
+    type: z.enum(["public", "private"]).optional(),
     topic: z.string().trim().max(255, "Topic too long").nullable().optional(),
     description: z.string().trim().max(1000, "Description too long").nullable().optional(),
     categoryId: z.string().uuid("Invalid category ID").nullable().optional(),
@@ -121,6 +122,13 @@ export const reorderChannelsSchema = z
       .refine((ids) => new Set(ids).size === ids.length, "Duplicate channel ID"),
   })
   .strict();
+
+export const deleteChannelSchema = z
+  .object({
+    name: z.string().min(1, "Channel name is required").max(80, "Channel name too long"),
+  })
+  .strict();
+export type DeleteChannelInput = z.infer<typeof deleteChannelSchema>;
 
 export const sharedChannelDtoSchema = z.object({
   id: z.string().uuid(),

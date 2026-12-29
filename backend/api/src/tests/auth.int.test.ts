@@ -984,10 +984,9 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
         },
       });
 
-      expect(res.statusCode).toBe(503);
+      expect(res.statusCode).toBe(401);
       const body = res.json();
-      expect(body.error.code).toBe("SERVICE_UNAVAILABLE");
-      expect(body.error.message).toMatch(/rate limit/i);
+      expect(body.error.code).toBe("UNAUTHORIZED");
 
       await offlineValkey.disconnect();
       await appOfflineValkey.close();

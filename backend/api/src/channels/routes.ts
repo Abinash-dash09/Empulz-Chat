@@ -4,6 +4,7 @@ import type { Pool } from "pg";
 import {
   createChannelCategorySchema,
   createChannelSchema,
+  deleteChannelSchema,
   updateChannelCategorySchema,
   updateChannelSchema,
   addChannelMemberSchema,
@@ -26,8 +27,13 @@ import {
   workspaceIdParamSchema,
 } from "../openapi.js";
 import { recordTenantAuditLog } from "../workspaces/audit.js";
-import { addSuperAdminsToPrivateChannelInTx } from "../workspaces/default-server.js";
+import {
+  addSuperAdminsToPrivateChannelInTx,
+  addWorkspaceMembersToChannelInTx,
+} from "../workspaces/default-server.js";
 import { getFrozenChannelIds } from "./moderation-store.js";
+import { createStorageService } from "../storage/storage-service.js";
+import type { Redis } from "ioredis";
 import { channelEvents } from "../realtime/channel-events.js";
 import {
   CTRL_MEMBERSHIP_CHANNEL,
@@ -42,6 +48,13 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
   const { deps } = opts;
   const { db, valkey, config } = deps;
   const pool = db as unknown as Pool;
+  const storageService =
+    deps.storageService ??
+    createStorageService({
+      config,
+      storageDir: deps.storageDir,
+      valkey: valkey as unknown as Redis,
+    });
 
   const requireAuth = createRequireAuth(db, config.JWT_ACCESS_SECRET);
   const requireWorkspaceMember = createRequireWorkspaceMember(pool);
@@ -154,6 +167,14 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               body.type === "private"
                 ? await addSuperAdminsToPrivateChannelInTx(client, { workspaceId, channelId })
                 : [];
+            const addedPublicMemberIds =
+              body.type === "public"
+                ? await addWorkspaceMembersToChannelInTx(client, {
+                    workspaceId,
+                    channelId,
+                    excludeUserId: principal.userId,
+                  })
+                : [];
 
             const systemMessage = await channelEvents.onMemberJoined(client, {
               workspaceId,
@@ -178,6 +199,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             return {
               systemMessage,
               addedSuperAdminIds,
+              addedPublicMemberIds,
               channel: {
                 id: channelRow.id,
                 workspaceId: channelRow.workspace_id,
@@ -240,6 +262,31 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                 workspaceId,
                 channelId: result.channel.id,
                 userId: saId,
+              },
+              request.log,
+            );
+          }
+          for (const memberId of result.addedPublicMemberIds) {
+            await publishControlEvent(
+              valkey,
+              CTRL_MEMBERSHIP_CHANNEL,
+              {
+                type: "channel.member_added",
+                workspaceId,
+                channelId: result.channel.id,
+                userId: memberId,
+              },
+              request.log,
+            );
+            await publishControlEvent(
+              valkey,
+              CTRL_MEMBERSHIP_CHANNEL,
+              {
+                type: "channel.access_updated",
+                workspaceId,
+                channelId: result.channel.id,
+                userId: memberId,
+                allowed: true,
               },
               request.log,
             );
@@ -381,7 +428,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                AND (
                  (c.type = 'public' AND (c.archived_at IS NULL OR my_m.user_id IS NOT NULL))
                  OR
-                 (c.type = 'private' AND (my_m.user_id IS NOT NULL OR (c.is_listed = true AND c.archived_at IS NULL)))
+                 (c.type = 'private' AND my_m.user_id IS NOT NULL)
                  OR
                  (c.type = 'dm' AND my_m.user_id IS NOT NULL)
                )
@@ -475,10 +522,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           ) {
             const filtered: ChannelListRow[] = [];
             for (const row of rows) {
-              if (
-                row.type === "dm" ||
-                (row.type === "private" && row.is_listed && !row.is_member)
-              ) {
+              if (row.type === "dm") {
                 filtered.push(row);
                 continue;
               }
@@ -592,14 +636,24 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             };
           });
 
-          const mappedCategories = catRes.rows.map((cat) => ({
-            id: cat.id,
-            workspaceId: cat.workspace_id,
-            name: cat.name,
-            position: Number(cat.position),
-            isCollapsedDefault: Boolean(cat.is_collapsed_default),
-            createdAt: cat.created_at,
-          }));
+          const mappedCategories = (() => {
+            const isAdminOrAbove = hasRole(workspaceRole, "admin");
+            const visibleCategoryIds = new Set(
+              mappedChannels
+                .map((ch) => ("categoryId" in ch ? ch.categoryId : null))
+                .filter((id): id is string => Boolean(id)),
+            );
+            return catRes.rows
+              .filter((cat) => isAdminOrAbove || visibleCategoryIds.has(cat.id))
+              .map((cat) => ({
+                id: cat.id,
+                workspaceId: cat.workspace_id,
+                name: cat.name,
+                position: Number(cat.position),
+                isCollapsedDefault: Boolean(cat.is_collapsed_default),
+                createdAt: cat.created_at,
+              }));
+          })();
 
           return { channels: mappedChannels, categories: mappedCategories };
         },
@@ -1172,9 +1226,10 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         pool,
         { workspaceId, userId: principal.userId },
         async (_tx, client) => {
-          const chRes = await client.query(`SELECT id, type, name FROM channels WHERE id = $1`, [
-            channelId,
-          ]);
+          const chRes = await client.query(
+            `SELECT id, type, name, team FROM channels WHERE id = $1`,
+            [channelId],
+          );
           const channel = chRes.rows[0];
           if (!channel) {
             return { error: "NOT_FOUND" };
@@ -1186,6 +1241,10 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
 
           if (channel.name === "general") {
             return { error: "CANNOT_LEAVE_GENERAL" };
+          }
+
+          if (channel.team !== null && hasRole(request.membership!.role, "admin")) {
+            return { error: "CANNOT_LEAVE_TEAM_CHANNEL_ADMIN" };
           }
 
           if (channel.type === "private" && request.membership!.role === "superadmin") {
@@ -1238,6 +1297,15 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         if (result.error === "CANNOT_LEAVE_GENERAL") {
           return reply.status(400).send({
             error: { code: "BAD_REQUEST", message: "Cannot leave #general", requestId: request.id },
+          });
+        }
+        if (result.error === "CANNOT_LEAVE_TEAM_CHANNEL_ADMIN") {
+          return reply.status(403).send({
+            error: {
+              code: "FORBIDDEN",
+              message: "Admins cannot leave team channels",
+              requestId: request.id,
+            },
           });
         }
         if (result.error === "CANNOT_LEAVE_PRIVATE_SUPERADMIN") {
@@ -1630,6 +1698,8 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           async (_tx, client) => {
             const isTopicOnlyUpdate =
               body.name === undefined &&
+              body.type === undefined &&
+              body.isListed === undefined &&
               body.description === undefined &&
               body.categoryId === undefined &&
               body.isAnnouncement === undefined &&
@@ -1657,7 +1727,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             }
 
             const chRes = await client.query(
-              `SELECT id, type, name, topic, description, category_id, is_announcement, is_default, is_listed, slow_mode_seconds, position
+              `SELECT id, type, name, topic, description, category_id, is_announcement, is_default, is_listed, slow_mode_seconds, position, archived_at
                FROM channels WHERE id = $1`,
               [channelId],
             );
@@ -1674,6 +1744,10 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               return { error: "CANNOT_RENAME_GENERAL" };
             }
 
+            if (channel.name === "general" && body.type === "private") {
+              return { error: "CANNOT_MAKE_GENERAL_PRIVATE" };
+            }
+
             if (body.categoryId) {
               const catRes = await client.query(
                 `SELECT id FROM channel_categories WHERE id = $1 AND workspace_id = $2`,
@@ -1684,6 +1758,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               }
             }
 
+            const newType = body.type ?? channel.type;
             const newName = body.name ?? channel.name;
             const newTopic = body.topic !== undefined ? body.topic : channel.topic;
             const newDescription =
@@ -1694,7 +1769,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               body.isAnnouncement !== undefined ? body.isAnnouncement : channel.is_announcement;
             const newIsDefault = body.isDefault !== undefined ? body.isDefault : channel.is_default;
             const newIsListed =
-              channel.type === "private"
+              newType === "private"
                 ? body.isListed !== undefined
                   ? body.isListed
                   : channel.is_listed
@@ -1707,13 +1782,14 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             try {
               updRes = await client.query(
                 `UPDATE channels 
-                 SET name = $1, topic = $2, description = $3, category_id = $4,
-                     is_announcement = $5, is_default = $6, is_listed = $7, slow_mode_seconds = $8, position = $9
-                 WHERE id = $10 
+                 SET type = $1, name = $2, topic = $3, description = $4, category_id = $5,
+                     is_announcement = $6, is_default = $7, is_listed = $8, slow_mode_seconds = $9, position = $10
+                 WHERE id = $11 
                  RETURNING id, workspace_id, type, name, topic, description, category_id,
                            is_announcement, is_default, is_listed, slow_mode_seconds, position,
                            created_by, archived_at, archived_by, created_at`,
                 [
+                  newType,
                   newName,
                   newTopic,
                   newDescription,
@@ -1735,6 +1811,10 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             }
 
             const updated = updRes.rows[0];
+            const addedPublicMemberIds =
+              channel.type === "private" && newType === "public" && updated.archived_at === null
+                ? await addWorkspaceMembersToChannelInTx(client, { workspaceId, channelId })
+                : [];
 
             await recordTenantAuditLog(client, {
               workspaceId,
@@ -1747,6 +1827,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             });
 
             return {
+              addedPublicMemberIds,
               channel: {
                 id: updated.id,
                 workspaceId: updated.workspace_id,
@@ -1807,6 +1888,15 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               },
             });
           }
+          if (result.error === "CANNOT_MAKE_GENERAL_PRIVATE") {
+            return reply.status(400).send({
+              error: {
+                code: "BAD_REQUEST",
+                message: "Cannot make #general private",
+                requestId: request.id,
+              },
+            });
+          }
           if (result.error === "CONFLICT") {
             return reply.status(409).send({
               error: {
@@ -1815,6 +1905,38 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                 requestId: request.id,
               },
             });
+          }
+        }
+
+        if (
+          "addedPublicMemberIds" in result &&
+          Array.isArray(result.addedPublicMemberIds) &&
+          result.addedPublicMemberIds.length > 0
+        ) {
+          for (const memberId of result.addedPublicMemberIds) {
+            await publishControlEvent(
+              valkey,
+              CTRL_MEMBERSHIP_CHANNEL,
+              {
+                type: "channel.member_added",
+                workspaceId,
+                channelId,
+                userId: memberId,
+              },
+              request.log,
+            );
+            await publishControlEvent(
+              valkey,
+              CTRL_MEMBERSHIP_CHANNEL,
+              {
+                type: "channel.access_updated",
+                workspaceId,
+                channelId,
+                userId: memberId,
+                allowed: true,
+              },
+              request.log,
+            );
           }
         }
 
@@ -1831,7 +1953,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           );
         }
 
-        return reply.status(200).send(result);
+        return reply.status(200).send({ channel: result.channel });
       } catch (err: unknown) {
         const pgErr = err as { code?: string };
         if (pgErr.code === "23505") {
@@ -2097,6 +2219,10 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             [channelId],
           );
           const updated = upd.rows[0];
+          const addedPublicMemberIds =
+            updated.type === "public"
+              ? await addWorkspaceMembersToChannelInTx(client, { workspaceId, channelId })
+              : [];
 
           await recordTenantAuditLog(client, {
             workspaceId,
@@ -2111,6 +2237,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           return {
             status: "ok",
             alreadyUnarchived: false,
+            addedPublicMemberIds,
             channel: {
               id: updated.id,
               workspaceId: updated.workspace_id,
@@ -2144,6 +2271,31 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
       }
 
       if (!result.alreadyUnarchived) {
+        for (const memberId of result.addedPublicMemberIds ?? []) {
+          await publishControlEvent(
+            valkey,
+            CTRL_MEMBERSHIP_CHANNEL,
+            {
+              type: "channel.member_added",
+              workspaceId,
+              channelId,
+              userId: memberId,
+            },
+            request.log,
+          );
+          await publishControlEvent(
+            valkey,
+            CTRL_MEMBERSHIP_CHANNEL,
+            {
+              type: "channel.access_updated",
+              workspaceId,
+              channelId,
+              userId: memberId,
+              allowed: true,
+            },
+            request.log,
+          );
+        }
         await publishWorkspaceEvent(
           valkey,
           {
@@ -2157,6 +2309,234 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
       }
 
       return reply.status(200).send({ status: "ok", channel: result.channel });
+    },
+  );
+
+  // DELETE /workspaces/:workspaceId/channels/:channelId (admin+, exact channel name confirmation)
+  fastify.delete(
+    "/workspaces/:workspaceId/channels/:channelId",
+    {
+      ...openApiDoc({
+        tags: ["Channels"],
+        summary: "Permanently delete a channel and its messages/attachments (admin+)",
+        bearerAuth: true,
+        params: channelParamSchema,
+        body: deleteChannelSchema,
+        response: { 204: z.undefined() },
+      }),
+      preHandler: [requireAuth, requireWorkspaceMember],
+    },
+    async (request, reply) => {
+      const { workspaceId, role: workspaceRole } = request.membership!;
+      const { channelId } = request.params as { channelId: string };
+      const principal = request.principal!;
+
+      if (!channelId || !z.string().uuid().safeParse(channelId).success) {
+        return reply.status(404).send({
+          error: { code: "NOT_FOUND", message: "Channel not found", requestId: request.id },
+        });
+      }
+
+      const body = deleteChannelSchema.parse(request.body ?? {});
+
+      const result = await withTenantContext(
+        pool,
+        { workspaceId, userId: principal.userId },
+        async (_tx, client) => {
+          const readAccess = await canAccessChannel(
+            client,
+            { userId: principal.userId, workspaceRole },
+            channelId,
+            "read",
+          );
+          if (!readAccess.allowed) {
+            return { error: readAccess.reason ?? "NOT_FOUND" };
+          }
+          if (!hasRole(workspaceRole, "admin")) {
+            return { error: "FORBIDDEN" as const };
+          }
+
+          const chRes = await client.query<{
+            id: string;
+            type: string;
+            name: string | null;
+          }>(
+            `SELECT id, type, name
+             FROM channels
+             WHERE id = $1 AND workspace_id = $2`,
+            [channelId, workspaceId],
+          );
+          const channel = chRes.rows[0];
+          if (!channel) {
+            return { error: "NOT_FOUND" as const };
+          }
+          if (channel.name === "general") {
+            return { error: "CANNOT_DELETE_GENERAL" as const };
+          }
+          if (channel.type === "dm") {
+            return { error: "CANNOT_DELETE_DM" as const };
+          }
+          if (body.name !== channel.name) {
+            return { error: "CHANNEL_NAME_MISMATCH" as const };
+          }
+
+          const attRes = await client.query<{
+            storage_key: string;
+            thumbnail_storage_key: string | null;
+          }>(
+            `SELECT a.storage_key, a.thumbnail_storage_key
+             FROM attachments a
+             JOIN messages m ON m.id = a.message_id AND m.workspace_id = a.workspace_id
+             WHERE a.workspace_id = $1 AND m.channel_id = $2`,
+            [workspaceId, channelId],
+          );
+          const storageKeys: string[] = [];
+          for (const row of attRes.rows) {
+            if (row.storage_key) storageKeys.push(row.storage_key);
+            if (row.thumbnail_storage_key) storageKeys.push(row.thumbnail_storage_key);
+          }
+
+          const schedRes = await client.query<{ id: string }>(
+            `SELECT id
+             FROM scheduled_messages
+             WHERE workspace_id = $1 AND channel_id = $2
+               AND status = 'pending'`,
+            [workspaceId, channelId],
+          );
+          const remRes = await client.query<{ bullmq_job_id: string }>(
+            `SELECT r.bullmq_job_id
+             FROM message_reminders r
+             JOIN messages m ON m.id = r.message_id AND m.workspace_id = r.workspace_id
+             WHERE r.workspace_id = $1 AND m.channel_id = $2
+               AND r.status = 'pending' AND r.bullmq_job_id IS NOT NULL`,
+            [workspaceId, channelId],
+          );
+
+          await recordTenantAuditLog(client, {
+            workspaceId,
+            actorId: principal.userId,
+            actorType: "user",
+            action: "channel.deleted",
+            metadata: {
+              channelId,
+              channelName: channel.name,
+              deletedBy: principal.userId,
+            },
+            ipAddress: request.ip,
+            userAgent: request.headers["user-agent"],
+          });
+
+          const delRes = await client.query<{ deleted: boolean }>(
+            `SELECT delete_channel_as_admin($1, $2) AS deleted`,
+            [workspaceId, channelId],
+          );
+          if (!delRes.rows[0]?.deleted) {
+            return { error: "NOT_FOUND" as const };
+          }
+
+          return {
+            status: "ok" as const,
+            channelName: channel.name,
+            channelType: channel.type,
+            storageKeys,
+            scheduledJobIds: schedRes.rows.map((r) => r.id),
+            reminderJobIds: remRes.rows.map((r) => r.bullmq_job_id),
+          };
+        },
+      );
+
+      if ("error" in result) {
+        if (result.error === "NOT_FOUND") {
+          return reply.status(404).send({
+            error: { code: "NOT_FOUND", message: "Channel not found", requestId: request.id },
+          });
+        }
+        if (result.error === "CANNOT_DELETE_GENERAL") {
+          return reply.status(400).send({
+            error: {
+              code: "CANNOT_DELETE_GENERAL",
+              message: "The #general channel cannot be deleted",
+              requestId: request.id,
+            },
+          });
+        }
+        if (result.error === "CANNOT_DELETE_DM") {
+          return reply.status(400).send({
+            error: {
+              code: "CANNOT_DELETE_DM",
+              message: "Direct messages cannot be deleted",
+              requestId: request.id,
+            },
+          });
+        }
+        if (result.error === "CHANNEL_NAME_MISMATCH") {
+          return reply.status(400).send({
+            error: {
+              code: "CHANNEL_NAME_MISMATCH",
+              message: "Channel name confirmation does not match",
+              requestId: request.id,
+            },
+          });
+        }
+        return reply.status(403).send({
+          error: { code: "FORBIDDEN", message: "Forbidden", requestId: request.id },
+        });
+      }
+
+      if (storageService.deleteObject && result.storageKeys.length > 0) {
+        await Promise.all(
+          result.storageKeys.map((key) =>
+            storageService.deleteObject!(key).catch((err: unknown) => {
+              request.log.warn(
+                { err, storageKey: key, channelId },
+                "Failed to delete attachment object during channel deletion",
+              );
+            }),
+          ),
+        );
+      }
+
+      if (deps.scheduledMessageDispatcher && result.scheduledJobIds.length > 0) {
+        await Promise.all(
+          result.scheduledJobIds.map((jobId) =>
+            deps.scheduledMessageDispatcher!.cancel(jobId).catch((err: unknown) => {
+              request.log.warn(
+                { err, jobId, channelId },
+                "Failed to cancel scheduled message job during channel deletion",
+              );
+            }),
+          ),
+        );
+      }
+
+      if (deps.reminderDispatcher && result.reminderJobIds.length > 0) {
+        await Promise.all(
+          result.reminderJobIds.map((jobId) =>
+            deps.reminderDispatcher!.cancelJob(jobId).catch((err) => {
+              request.log.warn(
+                { err, jobId, channelId },
+                "Failed to cancel reminder job during channel deletion",
+              );
+            }),
+          ),
+        );
+      }
+
+      await publishWorkspaceEvent(
+        valkey,
+        {
+          type: "channel.deleted",
+          workspaceId,
+          channelId,
+          data: {
+            channelId,
+            ...(result.channelType !== "private" ? { name: result.channelName } : {}),
+          },
+        },
+        request.log,
+      );
+
+      return reply.status(204).send();
     },
   );
 

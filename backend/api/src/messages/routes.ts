@@ -15,6 +15,7 @@ import {
   threadMessagesResponseSchema,
   extractRoleMentions,
   extractSpecialMentions,
+  formatChannelLinksInText,
   reactionEmojiSchema,
   MAX_DISTINCT_REACTIONS_PER_MESSAGE,
   Permissions,
@@ -24,10 +25,16 @@ import {
   WS_PROTOCOL_VERSION,
   z,
   type AttachmentDto,
+  type ChannelLinkDto,
   type MessageBlock,
   type MessageUnfurlDto,
   type ParsedMentionDto,
 } from "@empulz/shared";
+import {
+  pickChannelLinksForBody,
+  resolveChannelLinksForViewer,
+  resolvePublicChannelLinks,
+} from "./channel-links.js";
 import type { AppDependencies } from "../app.js";
 import { isUserInQuietHours } from "../authz/quiet-hours.js";
 import { matchMessageKeywords } from "./keyword-alerts.js";
@@ -235,7 +242,10 @@ const MESSAGE_LATERAL_JOINS = `
   ) atch ON TRUE
 `;
 
-export function toPublicDto(row: HydratedMessageRow): PublicMessageDto {
+export function toPublicDto(
+  row: HydratedMessageRow,
+  channelLinks?: ChannelLinkDto[],
+): PublicMessageDto {
   const specialMentions = row.deleted_at ? [] : extractSpecialMentions(row.body);
   const userMentions = row.deleted_at || !Array.isArray(row.user_mentions) ? [] : row.user_mentions;
   const parsedMentions: ParsedMentionDto[] = [
@@ -270,13 +280,18 @@ export function toPublicDto(row: HydratedMessageRow): PublicMessageDto {
     mentions: Array.isArray(row.mentions) ? row.mentions : [],
     specialMentions,
     parsedMentions,
+    ...(channelLinks && channelLinks.length > 0 && !row.deleted_at ? { channelLinks } : {}),
     unfurls: row.deleted_at ? [] : Array.isArray(row.unfurls) ? row.unfurls : [],
     attachments: row.deleted_at ? [] : mapAttachmentRows(row.attachments),
   };
 }
 
-function toViewerDto(row: HydratedMessageRow, viewerUserId: string): MessageDto {
-  const dto = toPublicDto(row);
+function toViewerDto(
+  row: HydratedMessageRow,
+  viewerUserId: string,
+  channelLinks?: ChannelLinkDto[],
+): MessageDto {
+  const dto = toPublicDto(row, channelLinks);
   if (row.author_id === viewerUserId) {
     return { ...dto, clientMsgId: row.client_msg_id };
   }
@@ -564,6 +579,11 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             channelType: string;
             channelName: string;
           } | null = null;
+          let notificationEmailMeta: {
+            mentionedUserIds: string[];
+            hasHere: boolean;
+            isAnnouncementPost: boolean;
+          } | null = null;
 
           if (isNew) {
             const isOneTimeView = Boolean(body.isOneTimeView);
@@ -613,13 +633,15 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
 
             if (uniqueAttachmentIds.length > 0) {
               await client.query(
-                `UPDATE attachments
-                 SET message_id = $1
-                 WHERE workspace_id = $2
-                   AND uploader_id = $3
-                   AND status = 'ready'
-                   AND message_id IS NULL
-                   AND id = ANY($4::uuid[])`,
+                `UPDATE attachments AS att
+                 SET message_id = $1,
+                     created_at = NOW() + (ord.ord * interval '1 millisecond')
+                 FROM unnest($4::uuid[]) WITH ORDINALITY AS ord(id, ord)
+                 WHERE att.id = ord.id
+                   AND att.workspace_id = $2
+                   AND att.uploader_id = $3
+                   AND att.status = 'ready'
+                   AND att.message_id IS NULL`,
                 [messageId, workspaceId, principal.userId, uniqueAttachmentIds],
               );
             }
@@ -724,14 +746,19 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               channelType: chType,
               channelName: chName,
             };
+            if (chType !== "dm") {
+              notificationEmailMeta = {
+                mentionedUserIds: directRecipientIds,
+                hasHere: specialMentions.includes("here"),
+                isAnnouncementPost: !body.parentId && Boolean(channelPolicy?.is_announcement),
+              };
+            }
 
             if (!body.parentId) {
               const usersToIncrement = new Set<string>(directRecipientIds);
-              const hasChannelBroadcast =
-                specialMentions.includes("channel") || specialMentions.includes("everyone");
-              const hasHereBroadcast = !hasChannelBroadcast && specialMentions.includes("here");
+              const hasHereBroadcast = specialMentions.includes("here");
 
-              if (hasChannelBroadcast || hasHereBroadcast) {
+              if (hasHereBroadcast) {
                 const chMembersRes = await client.query<{ user_id: string }>(
                   `SELECT user_id
                    FROM channel_members
@@ -740,11 +767,7 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                 );
                 const otherMemberIds = chMembersRes.rows.map((r) => r.user_id);
 
-                if (hasChannelBroadcast) {
-                  for (const uid of otherMemberIds) {
-                    usersToIncrement.add(uid);
-                  }
-                } else if (hasHereBroadcast && otherMemberIds.length > 0) {
+                if (otherMemberIds.length > 0) {
                   try {
                     for (
                       let idx = 0;
@@ -829,13 +852,25 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             principal.userId,
           );
 
+          const [viewerLinksMap, publicLinksMap] = await Promise.all([
+            resolveChannelLinksForViewer(
+              client,
+              { workspaceId, userId: principal.userId, workspaceRole },
+              [hydrated?.body],
+            ),
+            resolvePublicChannelLinks(client, workspaceId, [hydrated?.body]),
+          ]);
+
           return {
             isNew,
             hydrated: hydrated!,
+            viewerChannelLinks: pickChannelLinksForBody(hydrated?.body, viewerLinksMap),
+            publicChannelLinks: pickChannelLinksForBody(hydrated?.body, publicLinksMap),
             parentMeta,
             pushMeta,
             slowModeSeconds,
             dmRecipientId: isNew ? dmRecipientId : null,
+            notificationEmailMeta,
           };
         },
       );
@@ -925,7 +960,7 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             await valkeyWithSet.set(slowModeKey, "1", "EX", result.slowModeSeconds);
           }
         }
-        const publicMessage = toPublicDto(result.hydrated);
+        const publicMessage = toPublicDto(result.hydrated, result.publicChannelLinks);
         await publishWorkspaceEvent(
           valkey,
           {
@@ -1090,7 +1125,51 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               .map((entry) => entry.userId);
 
             if (activePushUserIds.length > 0) {
-              const trimmedBody = body.body.trim();
+              const uuidMentionRe =
+                /<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>|@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+              const mentionNameMap = new Map<string, string>();
+              if (Array.isArray(result.hydrated.user_mentions)) {
+                for (const um of result.hydrated.user_mentions) {
+                  if (um.id && um.name) {
+                    mentionNameMap.set(um.id.toLowerCase(), um.name);
+                  }
+                }
+              }
+              const missingMentionIds = new Set<string>();
+              for (const m of body.body.matchAll(uuidMentionRe)) {
+                const uid = (m[1] ?? m[2])?.toLowerCase();
+                if (uid && !mentionNameMap.has(uid)) {
+                  missingMentionIds.add(uid);
+                }
+              }
+              if (missingMentionIds.size > 0) {
+                await withTenantContext(
+                  pool,
+                  { workspaceId, userId: principal.userId },
+                  async (_tx, client) => {
+                    const uRes = await client.query<{ id: string; display_name: string }>(
+                      `SELECT id, display_name FROM users WHERE id = ANY($1::uuid[])`,
+                      [Array.from(missingMentionIds)],
+                    );
+                    for (const row of uRes.rows) {
+                      mentionNameMap.set(row.id.toLowerCase(), row.display_name);
+                    }
+                  },
+                );
+              }
+              const withChannelLinks = formatChannelLinksInText(
+                body.body,
+                result.publicChannelLinks,
+              );
+              const withUserNames = withChannelLinks.replace(
+                uuidMentionRe,
+                (_full: string, g1?: string, g2?: string) => {
+                  const id = (g1 ?? g2 ?? "").toLowerCase();
+                  const name = mentionNameMap.get(id);
+                  return name ? `@${name}` : "@user";
+                },
+              );
+              const trimmedBody = withUserNames.trim();
               const excerpt = trimmedBody
                 ? trimmedBody.length > 140
                   ? `${trimmedBody.slice(0, 137)}...`
@@ -1133,10 +1212,38 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             );
           }
         }
+
+        if (
+          deps.notificationEmailDispatcher &&
+          result.hydrated.kind === "user" &&
+          !result.hydrated.is_one_time_view &&
+          result.hydrated.ephemeral_expires_at === null &&
+          result.notificationEmailMeta &&
+          (result.notificationEmailMeta.mentionedUserIds.length > 0 ||
+            result.notificationEmailMeta.hasHere ||
+            result.notificationEmailMeta.isAnnouncementPost)
+        ) {
+          try {
+            await deps.notificationEmailDispatcher.enqueue({
+              workspaceId,
+              channelId,
+              messageId: result.hydrated.id,
+              authorId: principal.userId,
+              mentionedUserIds: result.notificationEmailMeta.mentionedUserIds,
+              hasHere: result.notificationEmailMeta.hasHere,
+              isAnnouncementPost: result.notificationEmailMeta.isAnnouncementPost,
+            });
+          } catch (err) {
+            request.log.warn(
+              { err, messageId: result.hydrated.id },
+              "Failed to enqueue notification email job",
+            );
+          }
+        }
       }
 
       return reply.status(result.isNew ? 201 : 200).send({
-        message: toViewerDto(result.hydrated, principal.userId),
+        message: toViewerDto(result.hydrated, principal.userId, result.viewerChannelLinks),
       });
     },
   );
@@ -1299,15 +1406,22 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           const pollMessageIds = ascendingRows
             .filter((r) => r.kind === "poll" && !r.deleted_at)
             .map((r) => r.id);
-          const pollsByMsgId = await buildPollsByMessageIds(
-            client,
-            pollMessageIds,
-            principal.userId,
-          );
+          const [pollsByMsgId, channelLinksMap] = await Promise.all([
+            buildPollsByMessageIds(client, pollMessageIds, principal.userId),
+            resolveChannelLinksForViewer(
+              client,
+              { workspaceId, userId: principal.userId, workspaceRole },
+              ascendingRows.map((r) => (r.deleted_at ? null : r.body)),
+            ),
+          ]);
 
           return {
             messages: ascendingRows.map((row) => ({
-              ...toViewerDto(row, principal.userId),
+              ...toViewerDto(
+                row,
+                principal.userId,
+                pickChannelLinksForBody(row.deleted_at ? null : row.body, channelLinksMap),
+              ),
               ...(row.kind === "poll" && !row.deleted_at
                 ? { poll: pollsByMsgId.get(row.id) ?? null }
                 : {}),
@@ -1451,11 +1565,29 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           const rowsRes = await client.query<HydratedMessageRow>(sql, sqlParams);
           const hasMore = rowsRes.rows.length > effectiveLimit;
           const sliced = rowsRes.rows.slice(0, effectiveLimit);
-          const replies = sliced.map((row) => toViewerDto(row, principal.userId));
+          const channelLinksMap = await resolveChannelLinksForViewer(
+            client,
+            { workspaceId, userId: principal.userId, workspaceRole },
+            [parentRow, ...sliced].map((r) => (r.deleted_at ? null : r.body)),
+          );
+          const replies = sliced.map((row) =>
+            toViewerDto(
+              row,
+              principal.userId,
+              pickChannelLinksForBody(row.deleted_at ? null : row.body, channelLinksMap),
+            ),
+          );
           const nextCursor = hasMore && replies.length > 0 ? replies[replies.length - 1]!.id : null;
 
           return {
-            parentMessage: toViewerDto(parentRow, principal.userId),
+            parentMessage: toViewerDto(
+              parentRow,
+              principal.userId,
+              pickChannelLinksForBody(
+                parentRow.deleted_at ? null : parentRow.body,
+                channelLinksMap,
+              ),
+            ),
             replies,
             nextCursor,
           };
@@ -2267,7 +2399,12 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             messageId,
             principal.userId,
           );
-          return { newlyPinned, hydrated: hydrated! };
+          const linksMap = await resolvePublicChannelLinks(client, workspaceId, [hydrated!.body]);
+          return {
+            newlyPinned,
+            hydrated: hydrated!,
+            publicChannelLinks: pickChannelLinksForBody(hydrated!.body, linksMap),
+          };
         },
       );
 
@@ -2303,7 +2440,7 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
       }
 
       if (result.newlyPinned) {
-        const publicMessage = toPublicDto(result.hydrated);
+        const publicMessage = toPublicDto(result.hydrated, result.publicChannelLinks);
         await publishWorkspaceEvent(
           valkey,
           {
@@ -2545,8 +2682,19 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             channelId,
             principal.userId,
           ]);
+          const channelLinksMap = await resolveChannelLinksForViewer(
+            client,
+            { workspaceId, userId: principal.userId, workspaceRole },
+            rowsRes.rows.map((r) => (r.deleted_at ? null : r.body)),
+          );
           return {
-            pinnedMessages: rowsRes.rows.map((row) => toViewerDto(row, principal.userId)),
+            pinnedMessages: rowsRes.rows.map((row) =>
+              toViewerDto(
+                row,
+                principal.userId,
+                pickChannelLinksForBody(row.deleted_at ? null : row.body, channelLinksMap),
+              ),
+            ),
           };
         },
       );
@@ -3075,8 +3223,7 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
     {
       ...openApiDoc({
         tags: ["Messages"],
-        summary:
-          "List @mentions (direct, role, @channel/@here) and reactions to the user's messages",
+        summary: "List @mentions (direct, role, @here) and reactions to the user's messages",
         bearerAuth: true,
         params: workspaceIdParamSchema,
         querystring: listMentionsReactionsQuerySchema,
@@ -3160,7 +3307,7 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                      SELECT 1 FROM message_mentions mm
                      WHERE mm.message_id = m.id AND mm.user_id = $2
                    )
-                   OR m.body ~* '(^|[[:space:]])@(channel|here)([^a-zA-Z0-9_-]|$)'
+                   OR m.body ~* '(^|[[:space:]])@here([^a-zA-Z0-9_-]|$)'
                    OR EXISTS (
                      SELECT 1
                      FROM member_roles mr

@@ -1,5 +1,6 @@
 import type {
   AttachmentDto,
+  ChannelLinkDto,
   MessageBlock,
   MessageUnfurlDto,
   ParsedMentionDto,
@@ -15,7 +16,7 @@ export interface ReactionDto {
   reactedByMe: boolean;
 }
 
-export type { AttachmentDto, MessageUnfurlDto, ParsedMentionDto, SpecialMention };
+export type { AttachmentDto, ChannelLinkDto, MessageUnfurlDto, ParsedMentionDto, SpecialMention };
 
 export interface ForwardedFromDto {
   messageId: string;
@@ -58,6 +59,7 @@ export interface MessageDto {
   mentions: string[];
   specialMentions?: SpecialMention[];
   parsedMentions?: ParsedMentionDto[];
+  channelLinks?: ChannelLinkDto[];
   attachments?: AttachmentDto[];
   unfurls?: MessageUnfurlDto[];
 }

@@ -1,4 +1,4 @@
-import type { FastifyRequest, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { DatabaseDependency } from "../app.js";
 import { verifyAccessToken } from "./jwt.js";
 
@@ -7,9 +7,26 @@ declare module "fastify" {
     principal?: {
       userId: string;
       sessionId: string;
+      emailVerified?: boolean;
     };
   }
 }
+
+const emailVerificationRequiredByApp = new WeakMap<FastifyInstance, boolean>();
+
+export function setEmailVerificationRequired(app: FastifyInstance, required: boolean): void {
+  emailVerificationRequiredByApp.set(app, required);
+  app.addHook("onRegister", (child) => {
+    emailVerificationRequiredByApp.set(child, required);
+  });
+}
+
+const EMAIL_VERIFICATION_EXEMPT_PATHS = new Set([
+  "/api/v1/me",
+  "/api/v1/auth/logout",
+  "/api/v1/auth/verify-email/request",
+  "/api/v1/auth/verify-email/confirm",
+]);
 
 export function createRequireAuth(db: DatabaseDependency, jwtSecret: string) {
   return async function requireAuth(request: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -50,18 +67,20 @@ export function createRequireAuth(db: DatabaseDependency, jwtSecret: string) {
 
     // Verify in database that session exists, is not revoked/expired, and user is not deleted
     const sessionRes = await db.query(
-      `SELECT id, user_id FROM sessions
-       WHERE id = $1
-         AND user_id = $2
-         AND revoked_at IS NULL
-         AND expires_at > now()
-         AND EXISTS (
-           SELECT 1 FROM users WHERE id = sessions.user_id AND deleted_at IS NULL
-         )`,
+      `SELECT s.id, s.user_id, u.email_verified_at
+       FROM sessions s
+       INNER JOIN users u ON u.id = s.user_id
+       WHERE s.id = $1
+         AND s.user_id = $2
+         AND s.revoked_at IS NULL
+         AND s.expires_at > now()
+         AND u.deleted_at IS NULL`,
       [principal.sessionId, principal.userId],
     );
 
-    if (!sessionRes.rows || sessionRes.rows.length === 0) {
+    const row = sessionRes.rows?.[0] as
+      { id: string; user_id: string; email_verified_at: Date | null } | undefined;
+    if (!row) {
       return reply.status(401).send({
         error: {
           code: "UNAUTHORIZED",
@@ -71,8 +90,25 @@ export function createRequireAuth(db: DatabaseDependency, jwtSecret: string) {
       });
     }
 
-    // Tenant context is intentionally NOT derived here.
-    // It will later come strictly from principal + workspace membership check.
-    request.principal = principal;
+    const emailVerified = Boolean(row.email_verified_at);
+    request.principal = {
+      ...principal,
+      emailVerified,
+    };
+
+    const routePath = request.routeOptions?.url ?? request.url.split("?")[0] ?? "";
+    if (
+      emailVerificationRequiredByApp.get(request.server) === true &&
+      !emailVerified &&
+      !EMAIL_VERIFICATION_EXEMPT_PATHS.has(routePath)
+    ) {
+      return reply.status(403).send({
+        error: {
+          code: "EMAIL_NOT_VERIFIED",
+          message: "Please verify your email address to continue",
+          requestId: request.id,
+        },
+      });
+    }
   };
 }

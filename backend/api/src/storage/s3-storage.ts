@@ -1,5 +1,6 @@
 import { Readable } from "node:stream";
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -212,6 +213,18 @@ export function createS3StorageService(
         }
         throw err;
       }
+    },
+
+    async deleteObject(storageKey: string) {
+      if (!isValidStorageKey(storageKey)) {
+        return;
+      }
+      await client.send(
+        new DeleteObjectCommand({
+          Bucket: config.bucket,
+          Key: storageKey,
+        }),
+      );
     },
   };
 }

@@ -26,6 +26,8 @@ import {
 interface SignupResponse {
   accessToken: string;
   user: AuthUser;
+  emailDeliveryEnabled?: boolean;
+  emailVerificationRequired?: boolean;
 }
 
 export function SignupView() {
@@ -97,7 +99,10 @@ export function SignupView() {
         body: JSON.stringify(result.data),
       });
 
-      setAuth(data.accessToken, data.user);
+      setAuth(data.accessToken, data.user, {
+        emailDeliveryEnabled: data.emailDeliveryEnabled,
+        emailVerificationRequired: data.emailVerificationRequired,
+      });
       const destination = sanitizeNext(nextParam);
       navigate(destination, { replace: true });
     } catch (err) {

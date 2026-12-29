@@ -185,4 +185,93 @@ describe("Phase 1.1 Email Verification Web UI Tests", () => {
       ).toBeInTheDocument();
     });
   });
+
+  it("shows Verify your email banner in WorkspaceShell only when emailDeliveryEnabled is true", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "/api/v1/workspaces") {
+          return makeJsonResponse({
+            workspaces: [
+              {
+                id: "01936b8e-7c00-7000-8000-000000000010",
+                name: "Acme",
+                slug: "acme",
+                role: "member",
+                createdAt: "2026-11-01",
+              },
+            ],
+          });
+        }
+        if (url.includes("/channels")) {
+          return makeJsonResponse({
+            channels: [
+              {
+                id: "01936b8e-7c00-7000-8000-000000000020",
+                workspaceId: "01936b8e-7c00-7000-8000-000000000010",
+                type: "public",
+                name: "general",
+                isMember: true,
+                createdAt: "2026-11-01",
+              },
+            ],
+          });
+        }
+        if (url.endsWith("/auth/verify-email/request") && init?.method === "POST") {
+          return makeJsonResponse({ ok: true, message: "Verification email sent." });
+        }
+        return makeJsonResponse({});
+      }),
+    );
+
+    // 1. emailDeliveryEnabled=false -> no banner
+    useAuthStore.setState({
+      status: "authed",
+      user: {
+        id: "u-3",
+        email: "unverified@example.com",
+        displayName: "Unverified",
+        avatarUrl: null,
+        emailVerified: false,
+      },
+      accessToken: "mem-token",
+      emailDeliveryEnabled: false,
+      emailVerificationRequired: false,
+    });
+
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter
+          initialEntries={[
+            "/w/01936b8e-7c00-7000-8000-000000000010/c/01936b8e-7c00-7000-8000-000000000020",
+          ]}
+        >
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.queryByTestId("verify-email-banner")).not.toBeInTheDocument();
+    });
+    unmount();
+
+    // 2. emailDeliveryEnabled=true -> banner appears with send button
+    useAuthStore.setState({ emailDeliveryEnabled: true });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter
+          initialEntries={[
+            "/w/01936b8e-7c00-7000-8000-000000000010/c/01936b8e-7c00-7000-8000-000000000020",
+          ]}
+        >
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const banner = await screen.findByTestId("verify-email-banner");
+    expect(banner).toHaveTextContent(/Verify your email/i);
+    fireEvent.click(screen.getByRole("button", { name: "Send verification email" }));
+    expect(await screen.findByText("Verification email sent.")).toBeInTheDocument();
+  });
 });

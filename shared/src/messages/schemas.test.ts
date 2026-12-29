@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   isValidReactionEmoji,
   extractSpecialMentions,
+  extractChannelLinkIds,
+  formatChannelLinksInText,
   parseMessageMentions,
   sendMessageSchema,
   createMessageSchema,
@@ -343,28 +345,41 @@ describe("Message & Emoji Schemas", () => {
   });
 
   describe("ReDoS-safe mention parser (Phase 3.3)", () => {
-    it("extracts @channel, @here, @everyone and user mentions while ignoring code and emails", () => {
+    it("extracts @here and user mentions while ignoring @channel, @everyone, code, and emails", () => {
       const members = [
         { id: "01936b8e-7c00-7000-8000-000000000001", displayName: "Alice" },
         { id: "01936b8e-7c00-7000-8000-000000000002", displayName: "Alice Cooper" },
       ];
       const body =
-        "Hey @Alice Cooper and @channel! Check @here and `@everyone` and user@channel.com";
+        "Hey @Alice Cooper and @channel! Check @here and `@here` and @everyone and user@here.com";
       const parsed = parseMessageMentions(body, members);
 
-      expect(parsed.specialMentions).toEqual(["channel", "here"]);
+      expect(parsed.specialMentions).toEqual(["here"]);
       expect(parsed.userMentions).toEqual([
         { id: "01936b8e-7c00-7000-8000-000000000002", name: "Alice Cooper" },
       ]);
       expect(parsed.parsedMentions).toEqual([
         { type: "user", id: "01936b8e-7c00-7000-8000-000000000002", name: "Alice Cooper" },
-        { type: "broadcast", handle: "channel" },
         { type: "broadcast", handle: "here" },
       ]);
 
-      expect(extractSpecialMentions("```js\n@channel\n```\nHello @everyone!")).toEqual([
-        "everyone",
-      ]);
+      expect(extractSpecialMentions("```js\n@here\n```\nHello @everyone and @channel!")).toEqual(
+        [],
+      );
+    });
+
+    it("extracts and formats <#channelId> channel links safely", () => {
+      const id1 = "01936b8e-7c00-7000-8000-000000000011";
+      const id2 = "01936b8e-7c00-7000-8000-000000000022";
+      const body = `See <#${id1}> and <#${id2}> and \`<#${id1}>\``;
+
+      expect(extractChannelLinkIds(body)).toEqual([id1, id2]);
+      expect(
+        formatChannelLinksInText(body, [
+          { id: id1, name: "general", accessible: true },
+          { id: id2, name: null, accessible: false },
+        ]),
+      ).toBe("See #general and #private-channel and `#general`");
     });
 
     it("handles pathological adversarial inputs in linear time without ReDoS", () => {

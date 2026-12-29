@@ -41,6 +41,10 @@ import {
   createBullMqScheduledMessageDispatcher,
   type ScheduledMessageDispatcher,
 } from "./messages/scheduled-queue.js";
+import {
+  createBullMqNotificationEmailDispatcher,
+  type NotificationEmailDispatcher,
+} from "./notifications/notification-email-queue.js";
 import { savedRemindersRoutes } from "./messages/saved-reminders-routes.js";
 import {
   createBullMqReminderDispatcher,
@@ -68,7 +72,12 @@ import {
   createBullMqUnfurlDispatcher,
   type UnfurlDispatcher,
 } from "./integrations/unfurl-queue.js";
-import { createBullMqEmailDispatcher, type EmailDispatcher } from "./auth/email-queue.js";
+import {
+  createBullMqEmailDispatcher,
+  createResendEmailDispatcher,
+  type EmailDispatcher,
+} from "./auth/email-queue.js";
+import { setEmailVerificationRequired } from "./auth/middleware.js";
 import {
   createBullMqDataExportDispatcher,
   type DataExportDispatcher,
@@ -147,6 +156,7 @@ export interface AppDependencies {
   dataExportDispatcher?: DataExportDispatcher;
   reminderDispatcher?: ReminderDispatcher;
   pushDispatcher?: PushDispatcher;
+  notificationEmailDispatcher?: NotificationEmailDispatcher;
   calendarSyncScheduler?: CalendarSyncScheduler;
   githubOAuth?: GitHubOAuthClient;
   googleOAuth?: GoogleOAuthClient;
@@ -281,6 +291,12 @@ export async function buildApp(
   if (deps.config.NODE_ENV === "production" && deps.config.AUTO_VERIFY_EMAIL) {
     throw new Error("AUTO_VERIFY_EMAIL cannot be enabled when NODE_ENV is production");
   }
+  if (deps.config.RESEND_API_KEY && !deps.config.EMAIL_FROM) {
+    throw new Error("RESEND_API_KEY needs EMAIL_FROM");
+  }
+  if (deps.config.REQUIRE_EMAIL_VERIFICATION && !deps.config.RESEND_API_KEY) {
+    throw new Error("REQUIRE_EMAIL_VERIFICATION requires RESEND_API_KEY");
+  }
 
   const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -301,6 +317,8 @@ export async function buildApp(
     },
     logger: options?.logger ?? defaultLoggerOptions,
   });
+
+  setEmailVerificationRequired(app, Boolean(deps.config.REQUIRE_EMAIL_VERIFICATION));
 
   // Echo X-Request-Id header on all responses
   app.addHook("onSend", async (request, reply) => {
@@ -636,10 +654,18 @@ export async function buildApp(
     !deps.unfurlDispatcher && hasRealValkeyClient
       ? createBullMqUnfurlDispatcher(deps.config.VALKEY_URL)
       : null;
-  const ownedEmailDispatcher =
-    !deps.emailDispatcher && hasRealValkeyClient
-      ? createBullMqEmailDispatcher(deps.config.VALKEY_URL)
-      : null;
+  const useResendEmail = Boolean(deps.config.RESEND_API_KEY && deps.config.EMAIL_FROM);
+  const ownedEmailDispatcher = !deps.emailDispatcher
+    ? useResendEmail
+      ? createResendEmailDispatcher({
+          apiKey: deps.config.RESEND_API_KEY!,
+          emailFrom: deps.config.EMAIL_FROM!,
+          logger: app.log,
+        })
+      : hasRealValkeyClient
+        ? createBullMqEmailDispatcher(deps.config.VALKEY_URL)
+        : null
+    : null;
   const ownedDataExportDispatcher =
     !deps.dataExportDispatcher && hasRealValkeyClient
       ? createBullMqDataExportDispatcher(deps.config.VALKEY_URL)
@@ -651,6 +677,14 @@ export async function buildApp(
   const ownedPushDispatcher =
     !deps.pushDispatcher && hasRealValkeyClient
       ? createBullMqPushDispatcher(deps.config.VALKEY_URL)
+      : null;
+  const notificationEmailsActive =
+    hasRealValkeyClient &&
+    Boolean(deps.config.NOTIFICATION_EMAILS_ENABLED) &&
+    Boolean(deps.config.RESEND_API_KEY && deps.config.EMAIL_FROM);
+  const ownedNotificationEmailDispatcher =
+    !deps.notificationEmailDispatcher && notificationEmailsActive
+      ? createBullMqNotificationEmailDispatcher(deps.config.VALKEY_URL)
       : null;
   const ownedCalendarSyncScheduler =
     !deps.calendarSyncScheduler && hasRealValkeyClient
@@ -675,6 +709,8 @@ export async function buildApp(
     dataExportDispatcher: deps.dataExportDispatcher ?? ownedDataExportDispatcher ?? undefined,
     reminderDispatcher: deps.reminderDispatcher ?? ownedReminderDispatcher ?? undefined,
     pushDispatcher: deps.pushDispatcher ?? ownedPushDispatcher ?? undefined,
+    notificationEmailDispatcher:
+      deps.notificationEmailDispatcher ?? ownedNotificationEmailDispatcher ?? undefined,
     calendarSyncScheduler: deps.calendarSyncScheduler ?? ownedCalendarSyncScheduler ?? undefined,
     mediaDispatcher: deps.mediaDispatcher ?? ownedMediaDispatcher ?? undefined,
     workspaceExportDispatcher:
@@ -751,6 +787,7 @@ export async function buildApp(
     await ownedDataExportDispatcher?.close?.();
     await ownedReminderDispatcher?.close?.();
     await ownedPushDispatcher?.close?.();
+    await ownedNotificationEmailDispatcher?.close?.();
     await ownedCalendarSyncScheduler?.close?.();
     await ownedMediaDispatcher?.close?.();
     await ownedWorkspaceExportDispatcher?.close?.();

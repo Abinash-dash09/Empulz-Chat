@@ -1,4 +1,4 @@
--- Migration 0048: archive #wins, #help-desk and #chai-break in the default server.
+-- Migration 0050: archive #wins, #help-desk and #chai-break in the default server.
 -- Archiving keeps every message; an admin can unarchive a channel later.
 
 UPDATE channels

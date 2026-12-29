@@ -189,11 +189,17 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
     }
   }
 
-  async function issueAndEnqueueVerification(user: {
-    id: string;
-    email: string;
-    displayName: string;
-  }): Promise<void> {
+  async function issueAndEnqueueVerification(
+    user: {
+      id: string;
+      email: string;
+      displayName: string;
+    },
+    options?: {
+      awaitSend?: boolean;
+      log?: { warn: (obj: unknown, msg: string) => void };
+    },
+  ): Promise<void> {
     const rawToken = generateOpaqueToken();
     const tokenHash = hashVerificationToken(rawToken);
 
@@ -204,13 +210,22 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
       [user.id, tokenHash],
     );
 
+    if (!deps.emailDispatcher) return;
+
     const verificationUrl = `${config.WEB_ORIGIN}/verify-email?token=${rawToken}`;
-    await deps.emailDispatcher?.enqueue({
+    const sendPromise = deps.emailDispatcher.enqueue({
       type: "verify_email",
       email: user.email,
       displayName: user.displayName,
       token: rawToken,
       verificationUrl,
+    });
+    if (options?.awaitSend) {
+      await sendPromise;
+      return;
+    }
+    void sendPromise.catch((err) => {
+      options?.log?.warn({ err, userId: user.id }, "Failed to send verification email");
     });
   }
 
@@ -375,11 +390,14 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
       }
 
       if (!user.email_verified_at) {
-        await issueAndEnqueueVerification({
-          id: user.id,
-          email: user.email,
-          displayName: user.display_name,
-        });
+        await issueAndEnqueueVerification(
+          {
+            id: user.id,
+            email: user.email,
+            displayName: user.display_name,
+          },
+          { awaitSend: false, log: request.log },
+        );
       }
 
       await recordAccountAuditLog(db, {
@@ -401,6 +419,8 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           createdAt: user.created_at,
         },
         accessToken,
+        emailDeliveryEnabled: Boolean(deps.emailDispatcher),
+        emailVerificationRequired: Boolean(config.REQUIRE_EMAIL_VERIFICATION),
       });
     },
   );
@@ -620,6 +640,8 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           createdAt: user.created_at,
         },
         accessToken,
+        emailDeliveryEnabled: Boolean(deps.emailDispatcher),
+        emailVerificationRequired: Boolean(config.REQUIRE_EMAIL_VERIFICATION),
       });
     },
   );
@@ -935,6 +957,8 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           isSuperAdmin: Boolean(user.is_super_admin),
           createdAt: user.created_at,
         },
+        emailDeliveryEnabled: Boolean(deps.emailDispatcher),
+        emailVerificationRequired: Boolean(config.REQUIRE_EMAIL_VERIFICATION),
       });
     },
   );
@@ -1057,11 +1081,26 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
       }
 
       if (targetUser && !targetUser.email_verified_at) {
-        await issueAndEnqueueVerification({
-          id: targetUser.id,
-          email: targetUser.email,
-          displayName: targetUser.display_name,
-        });
+        const isAuthenticatedResend = Boolean(request.principal?.userId);
+        try {
+          await issueAndEnqueueVerification(
+            {
+              id: targetUser.id,
+              email: targetUser.email,
+              displayName: targetUser.display_name,
+            },
+            { awaitSend: isAuthenticatedResend, log: request.log },
+          );
+        } catch (err) {
+          request.log.warn({ err, userId: targetUser.id }, "Failed to resend verification email");
+          return reply.status(502).send({
+            error: {
+              code: "EMAIL_DELIVERY_FAILED",
+              message: "Could not send verification email. Please try again.",
+              requestId: request.id,
+            },
+          });
+        }
         await recordAccountAuditLog(db, {
           action: "auth.verify_email_requested",
           actorId: targetUser.id,
@@ -1197,13 +1236,19 @@ export const authRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         );
 
         const resetUrl = `${config.WEB_ORIGIN}/reset-password?token=${rawToken}`;
-        await deps.emailDispatcher?.enqueue({
-          type: "reset_password",
-          email: user.email,
-          displayName: user.display_name,
-          token: rawToken,
-          resetUrl,
-        });
+        if (deps.emailDispatcher) {
+          void deps.emailDispatcher
+            .enqueue({
+              type: "reset_password",
+              email: user.email,
+              displayName: user.display_name,
+              token: rawToken,
+              resetUrl,
+            })
+            .catch((err) => {
+              request.log.warn({ err, userId: user.id }, "Failed to send password reset email");
+            });
+        }
 
         await recordAccountAuditLog(db, {
           action: "auth.password_reset_requested",

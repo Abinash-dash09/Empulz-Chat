@@ -16,7 +16,7 @@ describe("Cloud Drivers Compatibility (Supabase S3 & Upstash Redis TLS)", () => 
       expect(isRedisTlsUrl("  REDISS://default:token@example.upstash.io:6379  ")).toBe(true);
     });
 
-    it("adds tls.rejectUnauthorized=false only for rediss:// connections", () => {
+    it("adds tls.rejectUnauthorized=true only for rediss:// connections", () => {
       const plainOpts = buildRedisConnectionOptions("redis://localhost:6379", {
         maxRetriesPerRequest: 3,
       });
@@ -27,7 +27,7 @@ describe("Cloud Drivers Compatibility (Supabase S3 & Upstash Redis TLS)", () => 
         "rediss://default:token@us1-example.upstash.io:6379",
         { maxRetriesPerRequest: 3 },
       );
-      expect(tlsOpts.tls).toEqual({ rejectUnauthorized: false });
+      expect(tlsOpts.tls).toEqual({ rejectUnauthorized: true });
       expect(tlsOpts.maxRetriesPerRequest).toBe(3);
     });
 
@@ -36,7 +36,7 @@ describe("Cloud Drivers Compatibility (Supabase S3 & Upstash Redis TLS)", () => 
         "rediss://default:token@us1-example.upstash.io:6379",
       );
       expect(bullOpts.maxRetriesPerRequest).toBeNull();
-      expect(bullOpts.tls).toEqual({ rejectUnauthorized: false });
+      expect(bullOpts.tls).toEqual({ rejectUnauthorized: true });
       expect(bullOpts.retryStrategy?.(1)).toBe(500);
       expect(bullOpts.retryStrategy?.(4)).toBe(2_000);
       expect(bullOpts.retryStrategy?.(100)).toBe(15_000);
@@ -50,7 +50,7 @@ describe("Cloud Drivers Compatibility (Supabase S3 & Upstash Redis TLS)", () => 
       );
 
       expect(plainClient.options.tls).toBeUndefined();
-      expect(tlsClient.options.tls).toEqual({ rejectUnauthorized: false });
+      expect(tlsClient.options.tls).toEqual({ rejectUnauthorized: true });
       expect(tlsClient.options.maxRetriesPerRequest).toBeNull();
 
       plainClient.disconnect();

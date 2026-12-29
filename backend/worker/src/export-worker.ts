@@ -7,6 +7,7 @@ import {
   processDataExportJob,
   type StorageService,
 } from "@empulz/api/integrations";
+import { attachWorkerErrorHandler, BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
 import type { WorkerLogger } from "./worker.js";
 
 export interface CreateDataExportWorkerOptions {
@@ -48,8 +49,11 @@ export function createDataExportWorker(
       connection: options.connection,
       concurrency: options.concurrency ?? 2,
       autorun: options.autorun ?? true,
+      ...BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS,
     },
   );
+
+  attachWorkerErrorHandler(worker, DATA_EXPORT_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error(

@@ -15,13 +15,20 @@ export interface AuthUser {
 
 export type AuthStatus = "bootstrapping" | "authed" | "guest";
 
+export interface AuthMeta {
+  emailDeliveryEnabled?: boolean;
+  emailVerificationRequired?: boolean;
+}
+
 export interface AuthState {
   status: AuthStatus;
   user: AuthUser | null;
   accessToken: string | null;
+  emailDeliveryEnabled: boolean;
+  emailVerificationRequired: boolean;
   /** The last session check ended without an answer (API down, 5xx or timeout). */
   sessionCheckFailed: boolean;
-  setAuth: (accessToken: string, user: AuthUser) => void;
+  setAuth: (accessToken: string, user: AuthUser, meta?: AuthMeta) => void;
   setUser: (user: AuthUser) => void;
   setAccessToken: (accessToken: string) => void;
   clearAuth: () => void;
@@ -35,15 +42,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   status: "bootstrapping",
   user: null,
   accessToken: null,
+  emailDeliveryEnabled: false,
+  emailVerificationRequired: false,
   sessionCheckFailed: false,
 
-  setAuth: (accessToken: string, user: AuthUser) => {
+  setAuth: (accessToken: string, user: AuthUser, meta?: AuthMeta) => {
     rememberAvatars([user]);
-    set({
+    set((state) => ({
       status: "authed",
       accessToken,
       user,
-    });
+      emailDeliveryEnabled: meta?.emailDeliveryEnabled ?? state.emailDeliveryEnabled,
+      emailVerificationRequired: meta?.emailVerificationRequired ?? state.emailVerificationRequired,
+    }));
   },
 
   setUser: (user: AuthUser) => {
@@ -60,6 +71,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       status: "guest",
       accessToken: null,
       user: null,
+      emailDeliveryEnabled: false,
+      emailVerificationRequired: false,
     });
   },
 
@@ -110,7 +123,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       const meData = await meRes.json();
       if (meData?.user) {
-        get().setAuth(token, meData.user);
+        get().setAuth(token, meData.user, {
+          emailDeliveryEnabled: Boolean(meData.emailDeliveryEnabled),
+          emailVerificationRequired: Boolean(meData.emailVerificationRequired),
+        });
       } else {
         get().clearAuth();
       }

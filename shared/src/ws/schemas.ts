@@ -157,6 +157,7 @@ export interface WsEventFrame<T = unknown> {
     | "channel.updated"
     | "channel.archived"
     | "channel.unarchived"
+    | "channel.deleted"
     | "channel.member_added"
     | "channel.member_joined"
     | "channel.member_left"

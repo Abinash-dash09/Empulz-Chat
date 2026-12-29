@@ -19,6 +19,7 @@ import {
   Search,
   Shield,
   Sparkles,
+  Trash2,
   UserPlus,
   Users,
   Volume2,
@@ -80,6 +81,7 @@ import {
 import {
   archiveChannel,
   createOrGetDm,
+  deleteChannel,
   joinChannel,
   leaveChannel,
   listSavedMessages,
@@ -98,6 +100,7 @@ import {
   channelTypingKey,
   clearActiveChannelContext,
   manualReconnectRealtime,
+  markChannelRecentlyDeleted,
   scheduleMarkChannelRead,
   sendRealtimeTyping,
   setActiveChannelContext,
@@ -191,12 +194,15 @@ export function ChannelArea({
   const [isSavingTopic, setIsSavingTopic] = useState(false);
 
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteConfirmName, setDeleteConfirmName] = useState("");
   const [permissionsModalOpen, setPermissionsModalOpen] = useState(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
   const settingsMenuRef = useDismiss<HTMLDivElement>(settingsMenuOpen, () =>
     setSettingsMenuOpen(false),
   );
   const [isArchiving, setIsArchiving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
@@ -497,6 +503,36 @@ export function ChannelArea({
       showToast(err instanceof Error ? err.message : "Action failed", "error");
     } finally {
       setIsArchiving(false);
+    }
+  };
+
+  const handleDeleteChannel = async () => {
+    if (isDm || isGeneral || isDeleting || deleteConfirmName !== displayName) return;
+    setIsDeleting(true);
+    try {
+      markChannelRecentlyDeleted(channel.id);
+      await deleteChannel(workspaceId, channel.id, deleteConfirmName);
+      const cached =
+        queryClient.getQueryData<ChannelDto[]>(workspaceKeys.channels(workspaceId)) ?? [];
+      const remaining = cached.filter((ch) => ch.id !== channel.id);
+      queryClient.setQueryData<ChannelDto[]>(workspaceKeys.channels(workspaceId), remaining);
+      queryClient.removeQueries({
+        queryKey: workspaceKeys.channelDetail(workspaceId, channel.id),
+      });
+      queryClient.removeQueries({
+        queryKey: messageKeys.channel(workspaceId, channel.id),
+      });
+      setDeleteConfirmOpen(false);
+      setDeleteConfirmName("");
+      const generalCh = remaining.find((c) => c.type !== "dm" && c.name === "general");
+      showToast(`Deleted #${displayName}`);
+      navigate(generalCh ? `/w/${workspaceId}/c/${generalCh.id}` : `/w/${workspaceId}`, {
+        replace: true,
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to delete channel", "error");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -1259,6 +1295,21 @@ export function ChannelArea({
                           )}
                         </button>
                       )}
+                      {!isDm && canArchive && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setSettingsMenuOpen(false);
+                            setDeleteConfirmName("");
+                            setDeleteConfirmOpen(true);
+                          }}
+                          className="w-full flex items-center gap-2 text-left px-3 py-1.5 rounded-[var(--radius-row)] hover:bg-[var(--status-danger-soft)] text-danger cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete channel</span>
+                        </button>
+                      )}
                       {!isDm && !isGeneral && (
                         <button
                           type="button"
@@ -1649,6 +1700,59 @@ export function ChannelArea({
             >
               {isArchiving && <Loader2 className="h-4 w-4 animate-spin" />}
               {isArchived ? "Confirm unarchive" : "Confirm archive"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Channel Confirm Dialog */}
+      <Dialog
+        open={deleteConfirmOpen}
+        onOpenChange={(open) => {
+          setDeleteConfirmOpen(open);
+          if (!open) setDeleteConfirmName("");
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{`Delete #${displayName}?`}</DialogTitle>
+            <DialogDescription>
+              This permanently deletes #{displayName}. All messages and files in this channel will
+              be deleted forever and cannot be recovered.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2 py-2">
+            <label
+              htmlFor="delete-channel-confirm-input"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Type <span className="font-mono font-semibold text-text">{displayName}</span> to
+              confirm
+            </label>
+            <input
+              id="delete-channel-confirm-input"
+              type="text"
+              value={deleteConfirmName}
+              onChange={(e) => setDeleteConfirmName(e.target.value)}
+              placeholder={displayName}
+              autoComplete="off"
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-focus-ring"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="ghost" onClick={() => setDeleteConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => void handleDeleteChannel()}
+              disabled={isDeleting || deleteConfirmName !== displayName}
+              className="gap-1.5"
+            >
+              {isDeleting && <Loader2 className="h-4 w-4 animate-spin" />}
+              Delete channel
             </Button>
           </div>
         </DialogContent>

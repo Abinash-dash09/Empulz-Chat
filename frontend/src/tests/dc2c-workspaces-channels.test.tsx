@@ -780,18 +780,6 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
           createdAt: "2026-01-01T00:00:00Z",
           isMember: true,
         },
-        {
-          id: "c-locked",
-          workspaceId: "ws-1",
-          type: "private",
-          name: "techies",
-          topic: null,
-          isListed: true,
-          createdBy: "u-1",
-          archivedAt: null,
-          createdAt: "2026-01-01T00:00:00Z",
-          isMember: false,
-        },
       ];
 
       const fetchMock = vi.fn().mockImplementation(async (url: string) => {
@@ -817,17 +805,21 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       renderWithQuery(
         <MemoryRouter initialEntries={["/w/ws-1/c/c-locked"]}>
           <Routes>
+            <Route path="/w/:workspaceId" element={<WorkspaceShell />} />
             <Route path="/w/:workspaceId/c/:channelId" element={<WorkspaceShell />} />
           </Routes>
         </MemoryRouter>,
       );
 
-      expect(await screen.findByText(/ask an admin for access/i)).toBeInTheDocument();
-      const lockedBtn = screen.getByRole("button", { name: /techies/i });
-      fireEvent.click(lockedBtn);
-      expect(useUiStore.getState().toast?.message).toBe("Ask an admin for access");
+      await waitFor(() => {
+        expect(useUiStore.getState().toast?.message).toBe(
+          "Channel not found or you are not a member",
+        );
+      });
+      expect(screen.queryByText(/ask an admin for access/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /techies/i })).not.toBeInTheDocument();
 
-      const tour = screen.getByRole("region", { name: /quick start tour/i });
+      const tour = await screen.findByRole("region", { name: /quick start tour/i });
       expect(tour.textContent?.toLowerCase()).not.toMatch(
         /email|reminder|scheduled|push|export|call/,
       );

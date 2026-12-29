@@ -20,6 +20,7 @@ export type WorkspaceEventType =
   | "channel.updated"
   | "channel.archived"
   | "channel.unarchived"
+  | "channel.deleted"
   | "channel.member_joined"
   | "channel.member_left"
   | "channel.member_removed"
@@ -132,11 +133,18 @@ export type ControlUserEvent =
   | WsCalendarDigestControlEvent;
 
 export async function publishControlEvent(
-  valkey: Pick<ValkeyDependency, "publish">,
+  valkey: Pick<ValkeyDependency, "publish"> & { status?: string },
   channel: typeof CTRL_MEMBERSHIP_CHANNEL | typeof CTRL_SESSION_CHANNEL | typeof CTRL_USER_CHANNEL,
   payload: ControlMembershipEvent | ControlSessionEvent | ControlUserEvent,
-  logger?: EventLogger,
+  logger?: EventLogger & { warn?: (obj: Record<string, unknown>, msg: string) => void },
 ): Promise<boolean> {
+  if (valkey.status === "reconnecting" || valkey.status === "close" || valkey.status === "end") {
+    logger?.warn?.(
+      { channel, type: payload.type },
+      "Skipping control event publish while Valkey is unavailable",
+    );
+    return false;
+  }
   try {
     await valkey.publish?.(channel, JSON.stringify(payload));
     return true;
@@ -152,11 +160,18 @@ export async function publishControlEvent(
  * (clients recover via GET /messages?after=).
  */
 export async function publishWorkspaceEvent<T = unknown>(
-  valkey: Pick<ValkeyDependency, "publish">,
+  valkey: Pick<ValkeyDependency, "publish"> & { status?: string },
   event: Omit<WorkspaceEvent<T>, "v" | "ts"> & { ts?: string },
-  logger?: EventLogger,
+  logger?: EventLogger & { warn?: (obj: Record<string, unknown>, msg: string) => void },
 ): Promise<boolean> {
   const channel = workspaceEventChannel(event.workspaceId);
+  if (valkey.status === "reconnecting" || valkey.status === "close" || valkey.status === "end") {
+    logger?.warn?.(
+      { channel, type: event.type },
+      "Skipping workspace event publish while Valkey is unavailable",
+    );
+    return false;
+  }
   const payload: WorkspaceEvent<T> = {
     v: 1,
     type: event.type,

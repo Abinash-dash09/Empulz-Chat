@@ -92,7 +92,7 @@ describe("Phase 10.3 Channel Categories, Announcement & Slow Mode UI Tests", () 
     expect(screen.getByRole("button", { name: "Mentions & reactions, 4 new" })).toBeInTheDocument();
     expect(screen.getByText("announcements")).toBeInTheDocument();
     expect(screen.getByLabelText("Announcement channel")).toBeInTheDocument();
-    expect(screen.getByText("DEF")).toBeInTheDocument();
+    expect(screen.queryByText("DEF")).not.toBeInTheDocument();
 
     // One tile at a time
     const tile = (name: string) => screen.getByRole("button", { name });

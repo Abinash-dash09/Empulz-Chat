@@ -194,9 +194,12 @@ export function PinnedMessagesDrawer({
               {(msg.body ?? "").trim().length > 0 && (
                 <div className="text-[13px] text-[var(--text-secondary)] break-words">
                   <FormattedBody
+                    workspaceId={workspaceId}
                     body={msg.body ?? ""}
                     mentionTargets={mentionTargets}
                     currentUserId={currentUserId}
+                    channelLinks={msg.channelLinks}
+                    onChannelClick={(cid) => window.location.assign(`/w/${workspaceId}/c/${cid}`)}
                   />
                 </div>
               )}
