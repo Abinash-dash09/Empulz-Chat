@@ -3178,6 +3178,7 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                LIMIT 1
              ) lm ON true
              WHERE c.workspace_id = $2
+               AND c.archived_at IS NULL
                AND c.last_message_id IS NOT NULL
                AND (cm.last_read_message_id IS NULL OR c.last_message_id > cm.last_read_message_id)
                AND ($3::uuid IS NULL OR lm.id < $3::uuid)

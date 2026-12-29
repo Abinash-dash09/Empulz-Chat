@@ -203,4 +203,40 @@ describe("WsRegistry Unit Tests", () => {
     expect(lookup).toHaveBeenCalledTimes(2);
     expect(ws.sent).toHaveLength(4);
   });
+
+  it("delivers category.* events with empty data only to sockets subscribed to that workspace", async () => {
+    const registry = new WsRegistry();
+    const ws1 = createFakeSocket();
+    const wsOther = createFakeSocket();
+    const e1 = makeEntry("s1", "u1", "sess1", ws1);
+    const eOther = makeEntry("s2", "u2", "sess2", wsOther);
+    registry.registerAuthenticated(e1);
+    registry.registerAuthenticated(eOther);
+    registry.subscribeWorkspace(e1, "ws-1", []);
+    registry.subscribeWorkspace(eOther, "ws-2", []);
+
+    const lookup = vi.fn().mockResolvedValue(true);
+
+    for (const type of ["category.created", "category.updated", "category.deleted"] as const) {
+      await registry.dispatchWorkspaceEvent(
+        {
+          v: 1,
+          type,
+          workspaceId: "ws-1",
+          ts: "2026-01-01T00:00:00Z",
+          data: { id: "cat-1", name: "Secret Team Section" },
+        },
+        lookup,
+      );
+    }
+
+    expect(wsOther.sent).toHaveLength(0);
+    expect(ws1.sent).toHaveLength(3);
+    for (const raw of ws1.sent) {
+      const parsed = JSON.parse(raw) as { type: string; workspaceId: string; data: unknown };
+      expect(parsed.workspaceId).toBe("ws-1");
+      expect(parsed.data).toEqual({});
+      expect(raw).not.toContain("Secret Team Section");
+    }
+  });
 });

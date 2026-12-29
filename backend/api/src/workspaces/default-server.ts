@@ -56,9 +56,6 @@ const DEFAULT_SERVER_CATEGORIES: readonly CategorySpec[] = [
     channels: [
       { name: "general", type: "public", isDefault: true },
       { name: "daily-updates", type: "public", isDefault: true },
-      { name: "wins", type: "public", isDefault: true },
-      { name: "help-desk", type: "public", isDefault: true },
-      { name: "chai-break", type: "public", isDefault: true },
     ],
   },
   {

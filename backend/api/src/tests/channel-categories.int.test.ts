@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import pg from "pg";
 import { Redis } from "ioredis";
+import { DEFAULT_SERVER_ID } from "@empulz/shared";
 import { buildApp } from "../app.js";
 import {
   getTestMigrationUrl,
@@ -191,6 +193,97 @@ describe("Phase 10.1 Channel Categories, Announcement Channels & Slow Mode Integ
     };
     expect(afterBody.categories).toEqual([]);
     expect(afterBody.channels.find((c) => c.id === channel.id)?.categoryId).toBeNull();
+  });
+
+  it("lets only admins reorder channels, and reports how many messages are unread", async () => {
+    const { owner, member, workspaceId } = await createWorkspaceWithMember();
+    const call = (
+      method: "GET" | "POST" | "PUT",
+      url: string,
+      token: string,
+      payload?: Record<string, unknown>,
+    ) =>
+      app.inject({
+        method,
+        url: `/api/v1/workspaces${url}`,
+        headers: { origin: testConfig.WEB_ORIGIN, authorization: `Bearer ${token}` },
+        ...(payload ? { payload } : {}),
+      });
+    const ids: string[] = [];
+    for (const [name, type] of [
+      ["aaa", "public"],
+      ["bbb", "public"],
+      ["secret", "private"],
+    ]) {
+      const res = await call("POST", `/${workspaceId}/channels`, owner.accessToken, { name, type });
+      ids.push((res.json() as { channel: { id: string } }).channel.id);
+    }
+    const [a, b, secret] = ids as [string, string, string];
+    const orderUrl = `/${workspaceId}/channels/order`;
+    const newOrder = { channelIds: [secret, b, a] };
+
+    expect((await call("PUT", orderUrl, member.accessToken, newOrder)).statusCode).toBe(403);
+    expect(
+      (await call("PUT", orderUrl, owner.accessToken, { channelIds: [a, a] })).statusCode,
+    ).toBe(400);
+    const unknown = { channelIds: [b, crypto.randomUUID()] };
+    expect((await call("PUT", orderUrl, owner.accessToken, unknown)).statusCode).toBe(404);
+    expect((await call("PUT", orderUrl, owner.accessToken, newOrder)).statusCode).toBe(200);
+
+    await call("POST", `/${workspaceId}/channels/${a}/join`, member.accessToken, {});
+    for (const body of ["one", "two", "three"]) {
+      await call("POST", `/${workspaceId}/channels/${a}/messages`, owner.accessToken, {
+        clientMsgId: crypto.randomUUID(),
+        body,
+      });
+    }
+    const list = async (token: string) =>
+      (
+        (await call("GET", `/${workspaceId}/channels`, token)).json() as {
+          channels: Array<{ id: string; position: number; unreadCount: number }>;
+        }
+      ).channels;
+    const ownerList = await list(owner.accessToken);
+    expect([secret, b, a].map((id) => ownerList.find((c) => c.id === id)?.position)).toEqual([
+      1, 2, 3,
+    ]);
+    const memberList = await list(member.accessToken);
+    expect(memberList.find((c) => c.id === a)?.unreadCount).toBe(3);
+    expect(memberList.find((c) => c.id === b)?.unreadCount).toBe(0);
+  });
+
+  it("migration 0050 archives the unused channels in the default server only", async () => {
+    const user = await signupUser("owner-mig@empulz.local", "Owner");
+    const otherId = crypto.randomUUID();
+    for (const [id, slug] of [
+      [DEFAULT_SERVER_ID, "default-mig"],
+      [otherId, "other-mig"],
+    ]) {
+      await adminClient.query(`INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, $2)`, [
+        id,
+        slug,
+      ]);
+      await adminClient.query(
+        `INSERT INTO channels (workspace_id, type, name, created_by)
+         SELECT $1, 'public', n, $2 FROM unnest(ARRAY['wins', 'help-desk', 'chai-break', 'general']) n`,
+        [id, user.user.id],
+      );
+    }
+    await adminClient.query(
+      fs.readFileSync(
+        new URL("../../drizzle/0050_archive_unused_default_channels.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    const res = await adminClient.query(
+      `SELECT workspace_id, name FROM channels WHERE archived_at IS NOT NULL ORDER BY name`,
+    );
+    expect(res.rows).toEqual(
+      ["chai-break", "help-desk", "wins"].map((name) => ({
+        workspace_id: DEFAULT_SERVER_ID,
+        name,
+      })),
+    );
   });
 
   it("restricts posting in announcement channels to admins/owners and enforces slow mode cooldown for members", async () => {

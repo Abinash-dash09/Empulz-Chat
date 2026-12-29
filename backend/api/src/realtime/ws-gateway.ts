@@ -133,7 +133,8 @@ export function createWsGatewayController(
           (parsed.channelId ||
             parsed.type === "presence.changed" ||
             parsed.type === "member.status_updated" ||
-            parsed.type === "workspace.member_added")
+            parsed.type === "workspace.member_added" ||
+            parsed.type.startsWith("category."))
         ) {
           void registry.dispatchWorkspaceEvent(parsed, lookupChannelMembership).catch((err) => {
             app.log.error({ err }, "Failed dispatching workspace WS event");
