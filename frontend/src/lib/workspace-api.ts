@@ -130,6 +130,7 @@ export interface PublicOrPrivateChannelDto {
   lastMessageAt?: string | null;
   lastReadMessageId?: string | null;
   hasUnread?: boolean;
+  unreadCount?: number;
   mentionCount?: number;
 }
 
@@ -159,6 +160,7 @@ export interface DmChannelDto {
   lastMessageAt?: string | null;
   lastReadMessageId?: string | null;
   hasUnread?: boolean;
+  unreadCount?: number;
   mentionCount?: number;
 }
 
@@ -433,6 +435,14 @@ export async function createChannel(
     },
   );
   return data.channel;
+}
+
+/** Sets the order of these channels in the sidebar for everyone (admins only). */
+export async function reorderChannels(workspaceId: string, channelIds: string[]): Promise<void> {
+  await apiClient(`/workspaces/${workspaceId}/channels/order`, {
+    method: "PUT",
+    body: JSON.stringify({ channelIds }),
+  });
 }
 
 export async function listChannelCategories(workspaceId: string): Promise<ChannelCategoryDto[]> {

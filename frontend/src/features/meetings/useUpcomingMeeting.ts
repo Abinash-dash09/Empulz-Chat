@@ -70,9 +70,9 @@ const initialSource = getMockMeetingSource();
 
 export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   previewUserId: null,
-  previewState: "upcoming-soon",
+  previewState: "live",
   clock: Date.now(),
-  previewOffset: offsetForPreview("upcoming-soon", initialSource),
+  previewOffset: 0,
   expanded: false,
   isMuted: false,
   snoozedUntil: null,
@@ -131,15 +131,14 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   },
 
   unmute: () => {
-    const source = getMockMeetingSource();
     const { previewState } = get();
     set({
       isMuted: false,
       lastAction: "unmuted",
       ...(previewState === "muted"
         ? {
-            previewState: "upcoming-soon",
-            previewOffset: offsetForPreview("upcoming-soon", source),
+            previewState: "live",
+            previewOffset: 0,
             clock: Date.now(),
           }
         : {}),

@@ -490,6 +490,7 @@ describe("Team Codes, Default Server, Locked Channels & Teams Integration Tests"
       "isListed",
       "isMember",
       "name",
+      "position",
       "type",
       "workspaceId",
     ]);

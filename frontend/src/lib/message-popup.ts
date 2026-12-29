@@ -1,5 +1,6 @@
 import { splitTextAndGif } from "./gif-message";
 import type { MessageDto } from "./message-cache";
+import { playNotificationSound } from "./notification-sound";
 import { queryClient } from "./query-client";
 import {
   getChannelNotificationPreference,
@@ -45,24 +46,40 @@ async function loadPreference(
   }
 }
 
-/** Shows "<name>: <message>" unless the user muted the channel or only wants mentions there. */
+async function isAllowedToNotify(
+  workspaceId: string,
+  channelId: string,
+  isMentioned: boolean,
+): Promise<boolean> {
+  const pref = (await loadPreference(workspaceId, channelId)) ?? DEFAULT_PREFERENCE;
+  if (pref.level === "nothing") return false;
+  if (pref.level === "mentions_only") return isMentioned;
+  if (pref.level === "muted") {
+    return Boolean(pref.mutedUntil && new Date(pref.mutedUntil).getTime() <= Date.now());
+  }
+  return true;
+}
+
+/** A mention in a thread has no popup, only the sound. */
+export async function playMentionInThreadSound(
+  workspaceId: string,
+  channelId: string,
+): Promise<void> {
+  if (await isAllowedToNotify(workspaceId, channelId, true)) playNotificationSound(true);
+}
+
+/** Shows "<name>: <message>" with a sound, unless the user's settings for the channel say no. */
 export async function showIncomingMessagePopup(
   workspaceId: string,
   channelId: string,
   msg: MessageDto,
   currentUserId: string,
 ): Promise<void> {
-  const pref = (await loadPreference(workspaceId, channelId)) ?? DEFAULT_PREFERENCE;
-  if (pref.level === "nothing") return;
-  if (pref.level === "muted") {
-    const muteIsOver = pref.mutedUntil && new Date(pref.mutedUntil).getTime() <= Date.now();
-    if (!muteIsOver) return;
-  }
-  if (pref.level === "mentions_only") {
-    const isMentioned =
-      msg.mentions?.includes(currentUserId) || (msg.specialMentions?.length ?? 0) > 0;
-    if (!isMentioned) return;
-  }
+  const isMentioned = Boolean(
+    msg.mentions?.includes(currentUserId) || (msg.specialMentions?.length ?? 0) > 0,
+  );
+  if (!(await isAllowedToNotify(workspaceId, channelId, isMentioned))) return;
+  playNotificationSound(isMentioned);
 
   const channel = queryClient
     .getQueryData<ChannelDto[]>(workspaceKeys.channels(workspaceId))

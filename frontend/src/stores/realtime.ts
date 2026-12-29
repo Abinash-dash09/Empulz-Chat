@@ -14,7 +14,7 @@ import {
   type ThreadCache,
 } from "../lib/message-cache";
 import { markChannelRead } from "../lib/messages-api";
-import { showIncomingMessagePopup } from "../lib/message-popup";
+import { playMentionInThreadSound, showIncomingMessagePopup } from "../lib/message-popup";
 import { onNetworkOnline, pingNetworkHealth, syncRealtimeStatusToNetwork } from "../lib/network";
 import { clearOutbox, drainOutbox } from "../lib/outbox";
 import { queryClient } from "../lib/query-client";
@@ -160,6 +160,11 @@ function recordTypingStarted(workspaceId: string, channelId: string, userId: str
   });
 }
 
+/** An API that does not send counts yet still gives 1 for a channel with something new. */
+export function getUnreadCount(ch: ChannelDto): number {
+  return ch.unreadCount ?? (ch.hasUnread ? 1 : 0);
+}
+
 export function applyChannelUnreadUpdate(
   workspaceId: string,
   channelId: string,
@@ -187,6 +192,7 @@ export function applyChannelUnreadUpdate(
         lastMessageId: nextLastMessageId,
         lastMessageAt: msg.createdAt,
         hasUnread: true,
+        unreadCount: Math.min(100, getUnreadCount(ch) + 1),
         mentionCount: nextMentionCount,
       };
     });
@@ -223,6 +229,7 @@ export function applyChannelReadState(
         ...ch,
         lastReadMessageId: nextLastReadId,
         hasUnread: nextHasUnread,
+        unreadCount: nextHasUnread ? ch.unreadCount || 1 : 0,
         mentionCount: nextMentionCount,
       };
     });
@@ -686,6 +693,21 @@ export function handleRealtimeFrame(frame: RealtimeIncomingFrame): void {
       const msg = frame.data as MessageDto | undefined;
       if (msg?.authorId) {
         clearTypingUser(frame.workspaceId, frame.channelId, msg.authorId);
+      }
+
+      if (msg && !msg.parentId && msg.kind === "user" && msg.authorId === currentUserId) {
+        // Moves the person just written to up to the top of the direct messages
+        queryClient.setQueryData<ChannelDto[]>(workspaceKeys.channels(frame.workspaceId), (prev) =>
+          prev?.map((ch) =>
+            ch.id === frame.channelId ? { ...ch, lastMessageAt: msg.createdAt } : ch,
+          ),
+        );
+      }
+
+      if (msg?.parentId && msg.authorId !== currentUserId && currentUserId) {
+        if (msg.mentions?.includes(currentUserId)) {
+          void playMentionInThreadSound(frame.workspaceId, frame.channelId);
+        }
       }
 
       if (msg && !msg.parentId && msg.kind === "user" && msg.authorId !== currentUserId) {
