@@ -274,6 +274,15 @@ describe("Full-Text Message Search Integration Tests (DC-S2a)", () => {
     expect(pubChRes.statusCode).toBe(201);
     const unjoinedPublicId = (pubChRes.json() as { channel: { id: string } }).channel.id;
 
+    // User B and User C leave #unjoined-pub so only User A is a member
+    for (const u of [userB, userC]) {
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/workspaces/${workspaceId}/channels/${unjoinedPublicId}/leave`,
+        headers: authed(u.token),
+      });
+    }
+
     // DM between User A and User C (User B is NOT in it)
     const dmRes = await app.inject({
       method: "POST",

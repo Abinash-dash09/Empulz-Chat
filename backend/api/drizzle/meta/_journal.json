@@ -344,6 +344,13 @@
       "when": 1798198200000,
       "tag": "0048_delete_channel_fn",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798284600000,
+      "tag": "0049_backfill_public_and_team_channels",
+      "breakpoints": true
     }
   ]
 }

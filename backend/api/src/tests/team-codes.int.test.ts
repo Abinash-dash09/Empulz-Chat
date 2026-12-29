@@ -483,19 +483,19 @@ describe("Team Codes, Default Server, Locked Channels & Teams Integration Tests"
     });
     expect(listRes.statusCode).toBe(200);
     const channels = listRes.json().channels as Array<Record<string, unknown>>;
-    const salesChannel = channels.find((c) => c.name === "sales-team");
+    const categories = listRes.json().categories as Array<Record<string, unknown>>;
+    expect(channels.find((c) => c.name === "sales-team")).toBeUndefined();
+    expect(categories.find((c) => c.name === "Sales")).toBeUndefined();
+
+    const bossListRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${DEFAULT_SERVER_ID}/channels`,
+      headers: authed(boss.token),
+    });
+    expect(bossListRes.statusCode).toBe(200);
+    const bossChannels = bossListRes.json().channels as Array<Record<string, unknown>>;
+    const salesChannel = bossChannels.find((c) => c.name === "sales-team");
     expect(salesChannel).toBeDefined();
-    expect(Object.keys(salesChannel!).sort()).toEqual([
-      "categoryId",
-      "id",
-      "isListed",
-      "isMember",
-      "name",
-      "type",
-      "workspaceId",
-    ]);
-    expect(salesChannel!.isListed).toBe(true);
-    expect(salesChannel!.isMember).toBe(false);
 
     const salesChannelId = salesChannel!.id as string;
 

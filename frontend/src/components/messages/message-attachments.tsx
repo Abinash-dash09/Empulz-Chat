@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -65,6 +65,7 @@ export function ImageLightbox({
     ),
   );
   const [zoom, setZoom] = useState(100);
+  const touchStartRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
   const image = images[index];
   const url = image && sanitizeAttachmentUrl(image.url);
   if (!image || !url) return null;
@@ -95,7 +96,38 @@ export function ImageLightbox({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <div className="relative">
+          <div
+            className="relative"
+            onTouchStart={(event) => {
+              if (!hasMany || zoom !== 100 || event.touches.length !== 1) {
+                touchStartRef.current = null;
+                return;
+              }
+              const touch = event.touches[0]!;
+              touchStartRef.current = { x: touch.clientX, y: touch.clientY, active: true };
+            }}
+            onTouchMove={(event) => {
+              if (event.touches.length > 1) {
+                touchStartRef.current = null;
+              }
+            }}
+            onTouchEnd={(event) => {
+              const start = touchStartRef.current;
+              touchStartRef.current = null;
+              if (!start?.active || !hasMany || zoom !== 100 || event.changedTouches.length !== 1) {
+                return;
+              }
+              const touch = event.changedTouches[0]!;
+              const dx = touch.clientX - start.x;
+              const dy = touch.clientY - start.y;
+              if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)) {
+                step(dx < 0 ? 1 : -1);
+              }
+            }}
+            onTouchCancel={() => {
+              touchStartRef.current = null;
+            }}
+          >
             <div className="flex h-[60vh] items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 overflow-auto">
               <img
                 key={image.id}

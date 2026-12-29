@@ -99,6 +99,7 @@ export const createChannelSchema = z
 export const updateChannelSchema = z
   .object({
     name: channelNameSchema.optional(),
+    type: z.enum(["public", "private"]).optional(),
     topic: z.string().trim().max(255, "Topic too long").nullable().optional(),
     description: z.string().trim().max(1000, "Description too long").nullable().optional(),
     categoryId: z.string().uuid("Invalid category ID").nullable().optional(),

@@ -111,12 +111,14 @@ export async function autoJoinWorkspacesForEmail(
             channelId: joined.channelId,
             userId: params.userId,
           });
-          await publishWorkspaceEvent(params.valkey as Redis, {
-            type: "message.created",
-            workspaceId: txRes.workspaceId,
-            channelId: joined.channelId,
-            data: { message: joined.message },
-          });
+          if (joined.message) {
+            await publishWorkspaceEvent(params.valkey as Redis, {
+              type: "message.created",
+              workspaceId: txRes.workspaceId,
+              channelId: joined.channelId,
+              data: { message: joined.message },
+            });
+          }
         }
       }
     }

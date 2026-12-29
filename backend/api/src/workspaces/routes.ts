@@ -1376,6 +1376,7 @@ export const workspaceRoutes: FastifyPluginAsync<{
             userId: principal.userId,
             team: null,
             isSuperAdmin: false,
+            isAdminOrAbove: assignedRole === "admin",
           });
 
           await client.query(
@@ -1558,11 +1559,12 @@ export const workspaceRoutes: FastifyPluginAsync<{
         { workspaceId, userId: request.principal!.userId },
         async (_tx, client) => {
           const targetRes = await client.query(
-            `SELECT user_id, role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE`,
+            `SELECT user_id, role, team FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE`,
             [workspaceId, targetUserId],
           );
 
-          const target = targetRes.rows[0] as { user_id: string; role: WorkspaceRole } | undefined;
+          const target = targetRes.rows[0] as
+            { user_id: string; role: WorkspaceRole; team: WorkspaceTeam | null } | undefined;
           if (!target) {
             return { error: "NOT_FOUND" as const };
           }
@@ -1575,6 +1577,43 @@ export const workspaceRoutes: FastifyPluginAsync<{
             `UPDATE workspace_members SET role = $1 WHERE workspace_id = $2 AND user_id = $3`,
             [body.role, workspaceId, targetUserId],
           );
+
+          const addedChannelIds: string[] = [];
+          const removedChannelIds: string[] = [];
+
+          if (target.role === "member" && body.role === "admin") {
+            const addRes = await client.query<{ channel_id: string }>(
+              `INSERT INTO channel_members (channel_id, workspace_id, user_id, last_read_message_id)
+               SELECT c.id, $1, $2, c.last_message_id
+               FROM channels c
+               WHERE c.workspace_id = $1
+                 AND c.archived_at IS NULL
+                 AND c.team IS NOT NULL
+               ON CONFLICT (channel_id, user_id) DO NOTHING
+               RETURNING channel_id`,
+              [workspaceId, targetUserId],
+            );
+            for (const row of addRes.rows) {
+              addedChannelIds.push(row.channel_id);
+            }
+          } else if (target.role === "admin" && body.role === "member") {
+            const keepTeam = target.team && target.team !== "general" ? target.team : null;
+            const remRes = await client.query<{ channel_id: string }>(
+              `DELETE FROM channel_members cm
+               USING channels c
+               WHERE cm.channel_id = c.id
+                 AND cm.workspace_id = $1
+                 AND cm.user_id = $2
+                 AND c.workspace_id = $1
+                 AND c.team IS NOT NULL
+                 AND ($3::text IS NULL OR c.team <> $3::text)
+               RETURNING cm.channel_id`,
+              [workspaceId, targetUserId, keepTeam],
+            );
+            for (const row of remRes.rows) {
+              removedChannelIds.push(row.channel_id);
+            }
+          }
 
           await recordTenantAuditLog(client, {
             workspaceId,
@@ -1590,7 +1629,11 @@ export const workspaceRoutes: FastifyPluginAsync<{
             userAgent: request.headers["user-agent"],
           });
 
-          return { member: { id: targetUserId, role: body.role } };
+          return {
+            member: { id: targetUserId, role: body.role },
+            addedChannelIds,
+            removedChannelIds,
+          };
         },
       );
 
@@ -1611,7 +1654,60 @@ export const workspaceRoutes: FastifyPluginAsync<{
         }
       }
 
-      return reply.status(200).send(res);
+      if ("addedChannelIds" in res) {
+        for (const cid of res.addedChannelIds) {
+          await publishControlEvent(
+            valkey,
+            CTRL_MEMBERSHIP_CHANNEL,
+            {
+              type: "channel.member_added",
+              workspaceId,
+              channelId: cid,
+              userId: targetUserId,
+            },
+            request.log,
+          );
+          await publishControlEvent(
+            valkey,
+            CTRL_MEMBERSHIP_CHANNEL,
+            {
+              type: "channel.access_updated",
+              workspaceId,
+              channelId: cid,
+              userId: targetUserId,
+              allowed: true,
+            },
+            request.log,
+          );
+        }
+        for (const cid of res.removedChannelIds) {
+          await publishControlEvent(
+            valkey,
+            CTRL_MEMBERSHIP_CHANNEL,
+            {
+              type: "channel.member_removed",
+              workspaceId,
+              channelId: cid,
+              userId: targetUserId,
+            },
+            request.log,
+          );
+          await publishControlEvent(
+            valkey,
+            CTRL_MEMBERSHIP_CHANNEL,
+            {
+              type: "channel.access_updated",
+              workspaceId,
+              channelId: cid,
+              userId: targetUserId,
+              allowed: false,
+            },
+            request.log,
+          );
+        }
+      }
+
+      return reply.status(200).send({ member: res.member });
     },
   );
 
@@ -1683,20 +1779,22 @@ export const workspaceRoutes: FastifyPluginAsync<{
           );
 
           const removedChannelIds: string[] = [];
-          const delRes = await client.query<{ channel_id: string }>(
-            `DELETE FROM channel_members cm
-             USING channels c
-             WHERE cm.channel_id = c.id
-               AND cm.workspace_id = $1
-               AND cm.user_id = $2
-               AND c.workspace_id = $1
-               AND c.team IS NOT NULL
-               AND ($3::text IS NULL OR c.team <> $3::text)
-             RETURNING cm.channel_id`,
-            [workspaceId, targetUserId, nextTeam],
-          );
-          for (const row of delRes.rows) {
-            removedChannelIds.push(row.channel_id);
+          if (target.role !== "admin") {
+            const delRes = await client.query<{ channel_id: string }>(
+              `DELETE FROM channel_members cm
+               USING channels c
+               WHERE cm.channel_id = c.id
+                 AND cm.workspace_id = $1
+                 AND cm.user_id = $2
+                 AND c.workspace_id = $1
+                 AND c.team IS NOT NULL
+                 AND ($3::text IS NULL OR c.team <> $3::text)
+               RETURNING cm.channel_id`,
+              [workspaceId, targetUserId, nextTeam],
+            );
+            for (const row of delRes.rows) {
+              removedChannelIds.push(row.channel_id);
+            }
           }
 
           const addedEvents: Array<{ channelId: string; message: unknown }> = [];
