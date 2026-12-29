@@ -135,6 +135,13 @@ describe("Channels & DMs Integration Tests (DC-2b)", () => {
     expect(createRes.statusCode).toBe(201);
     const channelId = createRes.json().channel.id;
 
+    // Member leaves announcements so we can test unjoined public visibility + re-join
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${ws.id}/channels/${channelId}/leave`,
+      headers: authed(member.token),
+    });
+
     // Member lists channels: sees announcements with isMember: false
     const listBefore = await app.inject({
       method: "GET",

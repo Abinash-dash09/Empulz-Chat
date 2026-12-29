@@ -125,7 +125,7 @@ describe("Phase 13.1 Channel Canvas Integration Tests", () => {
 
   async function addChannelMember(workspaceId: string, channelId: string, userId: string) {
     await adminClient.query(
-      `INSERT INTO channel_members (workspace_id, channel_id, user_id) VALUES ($1, $2, $3)`,
+      `INSERT INTO channel_members (workspace_id, channel_id, user_id) VALUES ($1, $2, $3) ON CONFLICT (channel_id, user_id) DO NOTHING`,
       [workspaceId, channelId, userId],
     );
   }

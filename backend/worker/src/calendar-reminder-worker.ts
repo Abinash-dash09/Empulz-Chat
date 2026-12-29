@@ -2,7 +2,11 @@ import { Queue, Worker } from "bullmq";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { processCalendarEarlyReminders } from "@empulz/api/integrations";
-import { BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
+import {
+  attachQueueErrorHandler,
+  attachWorkerErrorHandler,
+  BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS,
+} from "./bullmq.js";
 import type { WorkerLogger } from "./worker.js";
 
 export const CALENDAR_EARLY_REMINDERS_QUEUE_NAME = "calendar_early_reminders";
@@ -17,6 +21,7 @@ export interface CreateCalendarReminderWorkerOptions {
 
 export async function registerCalendarReminderCron(connection: Redis): Promise<Queue> {
   const queue = new Queue(CALENDAR_EARLY_REMINDERS_QUEUE_NAME, { connection });
+  attachQueueErrorHandler(queue, CALENDAR_EARLY_REMINDERS_QUEUE_NAME);
   await queue.upsertJobScheduler(
     "calendar-early-reminders-cron",
     { pattern: "* * * * *" },
@@ -38,6 +43,8 @@ export function createCalendarReminderWorker(options: CreateCalendarReminderWork
       autorun: options.autorun ?? true,
     },
   );
+
+  attachWorkerErrorHandler(worker, CALENDAR_EARLY_REMINDERS_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error({ jobId: job?.id, err }, "Calendar early reminder job failed");

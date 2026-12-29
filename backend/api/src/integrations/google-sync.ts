@@ -1,6 +1,11 @@
 import { Queue } from "bullmq";
 import type { Pool } from "pg";
-import { createBullMqValkeyClient } from "../realtime/valkey.js";
+import {
+  attachQueueErrorHandler,
+  closeBullMqResources,
+  createBullMqValkeyClient,
+  runBullMqOp,
+} from "../realtime/valkey.js";
 import {
   GOOGLE_CALENDAR_SYNC_QUEUE_NAME,
   googleCalendarSyncJobSchema,
@@ -59,6 +64,7 @@ export function createBullMqCalendarSyncScheduler(valkeyUrl: string): CalendarSy
       removeOnFail: 100,
     },
   });
+  attachQueueErrorHandler(queue);
 
   function schedulerId(workspaceId: string, userId: string): string {
     return `gcal-sync-${workspaceId}-${userId}`;
@@ -66,24 +72,29 @@ export function createBullMqCalendarSyncScheduler(valkeyUrl: string): CalendarSy
 
   return {
     async scheduleMemberSync(workspaceId: string, userId: string): Promise<void> {
-      await queue.upsertJobScheduler(
-        schedulerId(workspaceId, userId),
-        { every: CALENDAR_SYNC_REPEAT_EVERY_MS },
-        {
-          name: GOOGLE_CALENDAR_SYNC_QUEUE_NAME,
-          data: { workspaceId, userId },
-        },
+      await runBullMqOp(connection, "google-sync scheduleMemberSync", () =>
+        queue.upsertJobScheduler(
+          schedulerId(workspaceId, userId),
+          { every: CALENDAR_SYNC_REPEAT_EVERY_MS },
+          {
+            name: GOOGLE_CALENDAR_SYNC_QUEUE_NAME,
+            data: { workspaceId, userId },
+          },
+        ),
       );
     },
     async unscheduleMemberSync(workspaceId: string, userId: string): Promise<void> {
-      await queue.removeJobScheduler(schedulerId(workspaceId, userId));
+      await runBullMqOp(connection, "google-sync unscheduleMemberSync", () =>
+        queue.removeJobScheduler(schedulerId(workspaceId, userId)),
+      );
     },
     async triggerImmediateSync(workspaceId: string, userId: string): Promise<void> {
-      await queue.add(GOOGLE_CALENDAR_SYNC_QUEUE_NAME, { workspaceId, userId });
+      await runBullMqOp(connection, "google-sync triggerImmediateSync", () =>
+        queue.add(GOOGLE_CALENDAR_SYNC_QUEUE_NAME, { workspaceId, userId }),
+      );
     },
     async close(): Promise<void> {
-      await queue.close();
-      await connection.quit();
+      await closeBullMqResources([queue], connection);
     },
   };
 }

@@ -359,6 +359,13 @@ describe("DC-4a Backend Integration Tests (Unread, Typing & Presence)", () => {
     });
     const pubId = (pubRes.json() as { channel: { id: string } }).channel.id;
 
+    // Member leaves public-backlog before backlog messages are posted so join-after-backlog is tested
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${pubId}/leave`,
+      headers: authed(member.token),
+    });
+
     const privRes = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${workspaceId}/channels`,
@@ -475,6 +482,11 @@ describe("DC-4a Backend Integration Tests (Unread, Typing & Presence)", () => {
     expect(wrongChRead.statusCode).toBe(404);
 
     // Non-member of public other-ch -> 403
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${otherChId}/leave`,
+      headers: authed(member.token),
+    });
     const nonMemberRead = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${workspaceId}/channels/${otherChId}/read`,
@@ -988,6 +1000,11 @@ describe("DC-4a Backend Integration Tests (Unread, Typing & Presence)", () => {
       payload: { name: "public-pre", type: "public" },
     });
     const pubId = (pubRes.json() as { channel: { id: string } }).channel.id;
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${pubId}/leave`,
+      headers: authed(joiner.token),
+    });
     const pubMsgRes = await app.inject({
       method: "POST",
       url: `/api/v1/workspaces/${workspaceId}/channels/${pubId}/messages`,

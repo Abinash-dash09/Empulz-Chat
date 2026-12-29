@@ -18,6 +18,7 @@ import {
   markWorkspaceExportProcessing,
   type StorageService,
 } from "@empulz/api/integrations";
+import { attachWorkerErrorHandler, BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
 import type { WorkerLogger } from "./worker.js";
 
 export interface CreateWorkspaceExportWorkerOptions {
@@ -38,12 +39,19 @@ async function buildWorkspaceExportZipBuffer(data: {
   messagesByChannel: Record<string, unknown[]>;
 }): Promise<Buffer> {
   const require = createRequire(import.meta.url);
-  const archiver = require("archiver") as (
-    format: "zip",
-    options?: archiverNS.ArchiverOptions,
-  ) => archiverNS.Archiver;
+  const archiverMod = require("archiver") as
+    | ((format: "zip", options?: archiverNS.ArchiverOptions) => archiverNS.Archiver)
+    | {
+        default?: (format: "zip", options?: archiverNS.ArchiverOptions) => archiverNS.Archiver;
+        ZipArchive?: new (options?: archiverNS.ArchiverOptions) => archiverNS.Archiver;
+      };
   return new Promise((resolve, reject) => {
-    const archive = archiver("zip", { zlib: { level: 6 } });
+    const archive =
+      typeof archiverMod === "function"
+        ? archiverMod("zip", { zlib: { level: 6 } })
+        : archiverMod.ZipArchive
+          ? new archiverMod.ZipArchive({ zlib: { level: 6 } })
+          : archiverMod.default!("zip", { zlib: { level: 6 } });
     const stream = new PassThrough();
     const chunks: Buffer[] = [];
 
@@ -106,8 +114,11 @@ export function createWorkspaceExportWorker(
       connection: options.connection,
       concurrency: options.concurrency ?? 2,
       autorun: options.autorun ?? true,
+      ...BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS,
     },
   );
+
+  attachWorkerErrorHandler(worker, WORKSPACE_EXPORT_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error(

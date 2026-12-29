@@ -118,12 +118,22 @@ export const scheduledRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = as
             delayMs,
           );
         } catch (err) {
+          request.log.warn(
+            { err, scheduledMessageId: row.id },
+            "Failed to enqueue scheduled message job",
+          );
           await withTenantContext(pool, { workspaceId, userId }, async (_tx, client) => {
             await client.query(`UPDATE scheduled_messages SET status = 'failed' WHERE id = $1`, [
               row.id,
             ]);
           }).catch(() => {});
-          throw err;
+          return reply.status(503).send({
+            error: {
+              code: "SERVICE_UNAVAILABLE",
+              message: "Scheduled message queue is temporarily unavailable; please try again.",
+              requestId: request.id,
+            },
+          });
         }
       }
 

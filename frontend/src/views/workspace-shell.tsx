@@ -2,18 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
-import {
-  AtSign,
-  Hash,
-  Inbox,
-  Loader2,
-  Lock,
-  Menu,
-  RefreshCw,
-  Search,
-  WifiOff,
-  X,
-} from "lucide-react";
+import { AtSign, Hash, Inbox, Loader2, Menu, RefreshCw, Search, WifiOff, X } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { WorkspaceSkeleton } from "../components/workspace/workspace-skeleton";
 import { WorkspaceRail } from "../components/workspace/workspace-rail";
@@ -47,6 +36,7 @@ import {
 } from "../lib/network";
 import { listMentionsReactions, listUnreads } from "../lib/messages-api";
 import { useAuthStore } from "../stores/auth";
+import { requestEmailVerification } from "../lib/auth-api";
 import { useUiStore } from "../stores/ui";
 import { FilesView } from "../components/workspace/files-view";
 import {
@@ -56,6 +46,7 @@ import {
   setWorkspacePresenceSnapshot,
   subscribeRealtimeWorkspace,
   unsubscribeRealtimeWorkspace,
+  wasChannelRecentlyDeleted,
 } from "../stores/realtime";
 
 export function WorkspaceShell() {
@@ -93,6 +84,11 @@ export function WorkspaceShell() {
   }, [channelId, location.pathname, location.search, location.state, navigate]);
 
   const currentUserId = useAuthStore((s) => s.user?.id ?? "");
+  const currentUser = useAuthStore((s) => s.user);
+  const emailDeliveryEnabled = useAuthStore((s) => s.emailDeliveryEnabled);
+  const emailVerificationRequired = useAuthStore((s) => s.emailVerificationRequired);
+  const [resendingVerify, setResendingVerify] = useState(false);
+  const [verifyBannerMessage, setVerifyBannerMessage] = useState<string | null>(null);
   const tourStorageKey = `empulz_tour_dismissed_${currentUserId || "anon"}`;
   const [tourDismissed, setTourDismissed] = useState<boolean>(() => {
     try {
@@ -141,6 +137,9 @@ export function WorkspaceShell() {
         e.preventDefault();
         toggleSearch();
       } else if (e.key === "Escape") {
+        if (e.defaultPrevented || document.querySelector('[role="dialog"]')) {
+          return;
+        }
         setDrawerOpen(false);
         setPinsOpen(false);
         setSavedItemsOpen(false);
@@ -151,8 +150,8 @@ export function WorkspaceShell() {
         setMobileSidebarOpen(false);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
     toggleSearch,
     setDrawerOpen,
@@ -398,7 +397,9 @@ export function WorkspaceShell() {
           showToast("You no longer have access to that workspace", "error");
           navigate("/", { replace: true });
         } else if (err.statusCode === 404) {
-          showToast("Channel not found or you are not a member", "error");
+          if (!wasChannelRecentlyDeleted(channelId)) {
+            showToast("Channel not found or you are not a member", "error");
+          }
           navigate(`/w/${workspaceId}`, { replace: true });
         }
       }
@@ -462,6 +463,45 @@ export function WorkspaceShell() {
         isOverlayOpen ? "max-lg:overflow-hidden" : ""
       }`}
     >
+      {currentUser &&
+        !currentUser.emailVerified &&
+        emailDeliveryEnabled &&
+        !emailVerificationRequired && (
+          <div
+            role="status"
+            data-testid="verify-email-banner"
+            className="flex items-center justify-between gap-3 border-b border-primary/25 bg-[var(--accent-primary-soft)] px-4 py-2 text-[12.5px] text-text shrink-0"
+          >
+            <span className="truncate font-medium">
+              {verifyBannerMessage ?? "Verify your email address to secure your account."}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={resendingVerify}
+              onClick={async () => {
+                setResendingVerify(true);
+                try {
+                  await requestEmailVerification();
+                  setVerifyBannerMessage("Verification email sent.");
+                } catch (err) {
+                  setVerifyBannerMessage(
+                    err instanceof Error && err.message
+                      ? err.message
+                      : "Could not send verification email.",
+                  );
+                } finally {
+                  setResendingVerify(false);
+                }
+              }}
+              className="h-7 px-3 text-[11.5px] shrink-0"
+            >
+              {resendingVerify ? "Sending..." : "Send verification email"}
+            </Button>
+          </div>
+        )}
+
       {(!isOnline || wsStatus === "reconnecting") && (
         <div
           role="status"
@@ -928,19 +968,6 @@ export function WorkspaceShell() {
                   {activeWorkspace.name}.
                 </p>
               </main>
-            ) : activeChannel.type === "private" && !activeChannel.isMember ? (
-              <main
-                id="main-content"
-                className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3"
-              >
-                <div className="h-12 w-12 rounded-[var(--radius-control)] bg-surface border border-[var(--border-hairline)] flex items-center justify-center text-muted">
-                  <Lock className="h-6 w-6" />
-                </div>
-                <h1 className="font-display text-lg font-semibold text-text">
-                  #{activeChannel.name}
-                </h1>
-                <p className="text-sm text-[var(--text-muted)] max-w-sm">Ask an admin for access</p>
-              </main>
             ) : (
               <ChannelArea
                 workspaceId={workspaceId}
@@ -955,83 +982,81 @@ export function WorkspaceShell() {
         </div>
 
         {/* Zone 4: Context Right Drawer Backdrop & Container */}
-        {hasRightDrawer &&
-          activeChannel &&
-          !(activeChannel.type === "private" && !activeChannel.isMember) && (
-            <>
-              <button
-                type="button"
-                data-testid="mobile-drawer-backdrop"
-                aria-label="Close context drawer"
-                onClick={() => {
-                  setDrawerOpen(false);
-                  setPinsOpen(false);
-                  setSavedItemsOpen(false);
-                  setCanvasOpen(false);
-                  closeThread();
-                }}
-                className="fixed inset-0 z-30 bg-black/50 lg:hidden cursor-pointer"
-              />
-              <div className="fixed inset-x-0 bottom-0 max-h-[82vh] rounded-t-[var(--radius-modal)] sm:left-auto sm:w-[396px] z-40 responsive-drawer-transition lg:static lg:z-auto lg:w-[396px] lg:max-h-none lg:rounded-[20px] shrink-0 h-full bg-surface glass-drawer flex flex-col overflow-hidden [&>aside]:w-full [&>aside]:flex-1 [&>aside]:h-full pt-[var(--safe-top)] pb-[var(--safe-bottom)] lg:pt-0 lg:pb-0">
-                {drawerOpen && (
-                  <ChannelMembersDrawer
+        {hasRightDrawer && activeChannel && (
+          <>
+            <button
+              type="button"
+              data-testid="mobile-drawer-backdrop"
+              aria-label="Close context drawer"
+              onClick={() => {
+                setDrawerOpen(false);
+                setPinsOpen(false);
+                setSavedItemsOpen(false);
+                setCanvasOpen(false);
+                closeThread();
+              }}
+              className="fixed inset-0 z-30 bg-black/50 lg:hidden cursor-pointer"
+            />
+            <div className="fixed inset-x-0 bottom-0 max-h-[82vh] rounded-t-[var(--radius-modal)] sm:left-auto sm:w-[396px] z-40 responsive-drawer-transition lg:static lg:z-auto lg:w-[396px] lg:max-h-none lg:rounded-[20px] shrink-0 h-full bg-surface glass-drawer flex flex-col overflow-hidden [&>aside]:w-full [&>aside]:flex-1 [&>aside]:h-full pt-[var(--safe-top)] pb-[var(--safe-bottom)] lg:pt-0 lg:pb-0">
+              {drawerOpen && (
+                <ChannelMembersDrawer
+                  workspaceId={workspaceId}
+                  channel={activeChannel}
+                  myRole={activeWorkspace.role}
+                  onClose={() => setDrawerOpen(false)}
+                />
+              )}
+
+              {!drawerOpen && activeThreadParentId && (
+                <ThreadDrawer
+                  workspaceId={workspaceId}
+                  channel={activeChannel}
+                  parentId={activeThreadParentId}
+                  currentUserId={currentUserId}
+                  members={membersQuery.data ?? []}
+                  onClose={closeThread}
+                />
+              )}
+
+              {!drawerOpen && !activeThreadParentId && pinsOpen && (
+                <PinnedMessagesDrawer
+                  workspaceId={workspaceId}
+                  channel={activeChannel}
+                  myRole={activeWorkspace.role}
+                  currentUserId={currentUserId}
+                  members={membersQuery.data ?? []}
+                  onClose={() => setPinsOpen(false)}
+                />
+              )}
+
+              {!drawerOpen && !activeThreadParentId && !pinsOpen && savedItemsOpen && (
+                <SavedItemsDrawer
+                  workspaceId={workspaceId}
+                  onJumpToMessage={(targetChannelId, targetMessageId) => {
+                    navigate(`/w/${workspaceId}/c/${targetChannelId}`);
+                    useUiStore.getState().triggerJumpHighlight(targetMessageId);
+                  }}
+                  onClose={() => setSavedItemsOpen(false)}
+                />
+              )}
+
+              {!drawerOpen &&
+                !activeThreadParentId &&
+                !pinsOpen &&
+                !savedItemsOpen &&
+                canvasOpen && (
+                  <ChannelCanvasDrawer
                     workspaceId={workspaceId}
                     channel={activeChannel}
                     myRole={activeWorkspace.role}
-                    onClose={() => setDrawerOpen(false)}
-                  />
-                )}
-
-                {!drawerOpen && activeThreadParentId && (
-                  <ThreadDrawer
-                    workspaceId={workspaceId}
-                    channel={activeChannel}
-                    parentId={activeThreadParentId}
                     currentUserId={currentUserId}
                     members={membersQuery.data ?? []}
-                    onClose={closeThread}
+                    onClose={() => setCanvasOpen(false)}
                   />
                 )}
-
-                {!drawerOpen && !activeThreadParentId && pinsOpen && (
-                  <PinnedMessagesDrawer
-                    workspaceId={workspaceId}
-                    channel={activeChannel}
-                    myRole={activeWorkspace.role}
-                    currentUserId={currentUserId}
-                    members={membersQuery.data ?? []}
-                    onClose={() => setPinsOpen(false)}
-                  />
-                )}
-
-                {!drawerOpen && !activeThreadParentId && !pinsOpen && savedItemsOpen && (
-                  <SavedItemsDrawer
-                    workspaceId={workspaceId}
-                    onJumpToMessage={(targetChannelId, targetMessageId) => {
-                      navigate(`/w/${workspaceId}/c/${targetChannelId}`);
-                      useUiStore.getState().triggerJumpHighlight(targetMessageId);
-                    }}
-                    onClose={() => setSavedItemsOpen(false)}
-                  />
-                )}
-
-                {!drawerOpen &&
-                  !activeThreadParentId &&
-                  !pinsOpen &&
-                  !savedItemsOpen &&
-                  canvasOpen && (
-                    <ChannelCanvasDrawer
-                      workspaceId={workspaceId}
-                      channel={activeChannel}
-                      myRole={activeWorkspace.role}
-                      currentUserId={currentUserId}
-                      members={membersQuery.data ?? []}
-                      onClose={() => setCanvasOpen(false)}
-                    />
-                  )}
-              </div>
-            </>
-          )}
+            </div>
+          </>
+        )}
 
         {/* Full-Text Message Search Modal */}
         <MessageSearchModal

@@ -85,25 +85,80 @@ export interface RateLimitOptions {
   keyExtractor: (req: FastifyRequest) => string | string[] | null | undefined;
 }
 
+function checkInMemoryWindow(
+  store: Map<string, number[]>,
+  key: string,
+  now: number,
+  windowMs: number,
+  limit: number,
+): [number, number, number] {
+  const clearBefore = now - windowMs;
+  const timestamps = (store.get(key) ?? []).filter((ts) => ts > clearBefore);
+
+  if (timestamps.length < limit) {
+    timestamps.push(now);
+    store.set(key, timestamps);
+    return [1, limit - timestamps.length, 0];
+  }
+
+  store.set(key, timestamps);
+  const oldestTime = timestamps[0] ?? now;
+  let resetAfter = Math.ceil((oldestTime + windowMs - now) / 1000);
+  if (resetAfter < 1) resetAfter = 1;
+  return [0, 0, resetAfter];
+}
+
 export function createRateLimiter(valkey: ValkeyRateLimitClient, options: RateLimitOptions) {
+  const fallbackStore = new Map<string, number[]>();
+  let fallbackOps = 0;
+
+  const pruneFallbackStore = (now: number, windowMs: number) => {
+    fallbackOps += 1;
+    if (fallbackOps % 200 !== 0 && fallbackStore.size < 2_000) return;
+    const clearBefore = now - windowMs;
+    for (const [key, timestamps] of fallbackStore.entries()) {
+      const kept = timestamps.filter((ts) => ts > clearBefore);
+      if (kept.length === 0) {
+        fallbackStore.delete(key);
+      } else {
+        fallbackStore.set(key, kept);
+      }
+    }
+  };
+
   return async function rateLimitPreHandler(
     request: FastifyRequest,
     reply: FastifyReply,
   ): Promise<void> {
+    const extracted = options.keyExtractor(request);
+    if (!extracted) return;
+
+    const keys = (Array.isArray(extracted) ? extracted : [extracted]).filter(Boolean);
+    if (keys.length === 0) return;
+
+    const now = Date.now();
+    const windowMs = options.windowSeconds * 1000;
+
+    let minRemaining = options.limit;
+    let maxResetAfter = 0;
+    let anyBlocked = false;
+
+    const applyResult = (result: [number, number, number]) => {
+      const allowed = result[0] === 1;
+      const remaining = result[1];
+      const resetAfter = result[2];
+      if (remaining < minRemaining) minRemaining = remaining;
+      if (resetAfter > maxResetAfter) maxResetAfter = resetAfter;
+      if (!allowed) anyBlocked = true;
+    };
+
     try {
-      const extracted = options.keyExtractor(request);
-      if (!extracted) return;
-
-      const keys = Array.isArray(extracted) ? extracted : [extracted];
-      const now = Date.now();
-      const windowMs = options.windowSeconds * 1000;
-
-      let minRemaining = options.limit;
-      let maxResetAfter = 0;
-      let anyBlocked = false;
+      const status = (valkey as Partial<Redis>).status;
+      if (status === "reconnecting" || status === "close" || status === "end") {
+        throw new Error(`Valkey unavailable (status=${status})`);
+      }
 
       for (const k of keys) {
-        if (!k) continue;
         const redisKey = `rl:${options.prefix}:${k}`;
         const uniqueMember = `${now}:${crypto.randomBytes(8).toString("hex")}`;
 
@@ -117,35 +172,34 @@ export function createRateLimiter(valkey: ValkeyRateLimitClient, options: RateLi
           uniqueMember,
         )) as [number, number, number];
 
-        const allowed = result[0] === 1;
-        const remaining = result[1];
-        const resetAfter = result[2];
-
-        if (remaining < minRemaining) minRemaining = remaining;
-        if (resetAfter > maxResetAfter) maxResetAfter = resetAfter;
-        if (!allowed) anyBlocked = true;
-      }
-
-      reply.header("X-RateLimit-Limit", options.limit);
-      reply.header("X-RateLimit-Remaining", minRemaining);
-      reply.header("X-RateLimit-Reset", maxResetAfter);
-
-      if (anyBlocked) {
-        reply.header("Retry-After", maxResetAfter);
-        return reply.status(429).send({
-          error: {
-            code: "TOO_MANY_REQUESTS",
-            message: "Rate limit exceeded. Please try again later.",
-            requestId: request.id,
-          },
-        });
+        applyResult(result);
       }
     } catch (err) {
-      request.log.error({ err }, "Valkey rate limiter error - failing closed");
-      return reply.status(503).send({
+      request.log.warn(
+        { err, prefix: options.prefix },
+        "Valkey rate limiter unavailable - using in-memory fallback",
+      );
+      minRemaining = options.limit;
+      maxResetAfter = 0;
+      anyBlocked = false;
+      pruneFallbackStore(now, windowMs);
+
+      for (const k of keys) {
+        const memKey = `rl:${options.prefix}:${k}`;
+        applyResult(checkInMemoryWindow(fallbackStore, memKey, now, windowMs, options.limit));
+      }
+    }
+
+    reply.header("X-RateLimit-Limit", options.limit);
+    reply.header("X-RateLimit-Remaining", minRemaining);
+    reply.header("X-RateLimit-Reset", maxResetAfter);
+
+    if (anyBlocked) {
+      reply.header("Retry-After", maxResetAfter);
+      return reply.status(429).send({
         error: {
-          code: "SERVICE_UNAVAILABLE",
-          message: "Rate limiting service temporarily unavailable",
+          code: "TOO_MANY_REQUESTS",
+          message: "Rate limit exceeded. Please try again later.",
           requestId: request.id,
         },
       });

@@ -14,7 +14,7 @@ import {
   vapidConfigSchema,
   type PushNotificationJobPayload,
 } from "@empulz/shared";
-import { BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
+import { attachWorkerErrorHandler, BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
 
 export interface PushDatabaseDependency {
   query(
@@ -362,6 +362,8 @@ export function createPushNotificationWorker(
       autorun: options.autorun ?? true,
     },
   );
+
+  attachWorkerErrorHandler(worker, PUSH_DELIVERY_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error(

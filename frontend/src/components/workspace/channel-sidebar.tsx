@@ -209,7 +209,6 @@ export function ChannelSidebar({
   // Create channel form state
   const [chanName, setChanName] = useState("");
   const [chanType, setChanType] = useState<"public" | "private">("public");
-  const [chanIsListed, setChanIsListed] = useState(false);
   const [chanTopic, setChanTopic] = useState("");
   const [chanError, setChanError] = useState<string | null>(null);
   const [isCreatingChannel, setIsCreatingChannel] = useState(false);
@@ -245,8 +244,7 @@ export function ChannelSidebar({
   );
   const sidebarChannels = channels.filter(
     (c): c is PublicOrPrivateChannelDto =>
-      (c.type === "public" && c.isMember) ||
-      (c.type === "private" && (c.isMember || (Boolean(c.isListed) && !c.archivedAt))),
+      (c.type === "public" || c.type === "private") && c.isMember,
   );
   const unjoinedPublicChannels = channels.filter(
     (c): c is PublicOrPrivateChannelDto => c.type === "public" && !c.isMember && !c.archivedAt,
@@ -287,7 +285,6 @@ export function ChannelSidebar({
       name: chanName,
       type: chanType,
       topic: chanTopic.trim() === "" ? undefined : chanTopic.trim(),
-      ...(chanType === "private" && chanIsListed ? { isListed: true } : {}),
     });
     if (!parsed.success) {
       setChanError(parsed.error.issues[0]?.message ?? "Invalid channel details");
@@ -300,14 +297,12 @@ export function ChannelSidebar({
         name: parsed.data.name,
         type: parsed.data.type,
         topic: parsed.data.topic ?? null,
-        ...(parsed.data.isListed ? { isListed: true } : {}),
         ...(createCategoryId ? { categoryId: createCategoryId } : {}),
       });
       await queryClient.invalidateQueries({ queryKey: workspaceKeys.channels(workspace.id) });
       setChanName("");
       setChanTopic("");
       setChanType("public");
-      setChanIsListed(false);
       setCreateCategoryId(null);
       setCreateOpen(false);
       setMainNavFilter("channel");
@@ -795,25 +790,6 @@ export function ChannelSidebar({
           <>
             {(() => {
               const renderChannelItem = (ch: PublicOrPrivateChannelDto) => {
-                if (ch.type === "private" && !ch.isMember) {
-                  return (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      onClick={() => showToast("Ask an admin for access", "info")}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] border border-transparent text-[var(--text-muted)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <Lock
-                          className="h-3.5 w-3.5 shrink-0 opacity-75"
-                          aria-label="Locked channel"
-                        />
-                        <span className="truncate">{ch.name}</span>
-                      </span>
-                    </button>
-                  );
-                }
-
                 const isActive = mainNavFilter === "channel" && ch.id === activeChannelId;
                 const isUnread = ch.hasUnread === true;
                 const mentionCount = ch.mentionCount ?? 0;
@@ -865,14 +841,6 @@ export function ChannelSidebar({
                           className="h-3 w-3 shrink-0 text-muted"
                           aria-label="Muted channel"
                         />
-                      )}
-                      {ch.isDefault && (
-                        <span
-                          title="Default workspace channel"
-                          className="px-1 py-0.2 rounded bg-subtle border border-[var(--border-hairline)] text-[9px] uppercase text-muted shrink-0"
-                        >
-                          DEF
-                        </span>
                       )}
                       {isChannelArchived && (
                         <span className="px-1 py-0.2 rounded bg-[var(--bg-hover)] border border-[var(--border-hairline)] text-[9px] uppercase text-muted shrink-0">
@@ -1095,7 +1063,6 @@ export function ChannelSidebar({
                     checked={chanType === "public"}
                     onChange={() => {
                       setChanType("public");
-                      setChanIsListed(false);
                     }}
                   />
                   <span>Public (anyone in workspace)</span>
@@ -1112,19 +1079,9 @@ export function ChannelSidebar({
                 </label>
               </div>
               {chanType === "private" && (
-                <div className="space-y-1.5 pt-1">
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    Super admins can see private channels.
-                  </p>
-                  <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={chanIsListed}
-                      onChange={(e) => setChanIsListed(e.target.checked)}
-                    />
-                    <span>Locked (visible in sidebar, invite only)</span>
-                  </label>
-                </div>
+                <p className="text-[11px] text-[var(--text-muted)] pt-1">
+                  Super admins can see private channels.
+                </p>
               )}
             </fieldset>
 

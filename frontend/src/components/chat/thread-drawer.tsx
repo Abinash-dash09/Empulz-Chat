@@ -22,8 +22,13 @@ import { fetchThreadMessages, postMessage } from "../../lib/messages-api";
 import { getAvatarTone } from "../../lib/avatar-colors";
 import type { ChannelDto, WorkspaceMemberDto } from "../../lib/workspace-api";
 import { useAuthStore } from "../../stores/auth";
+import { useHiddenMessagesStore } from "../../stores/hidden-messages";
 import { FormattedBody } from "../messages/formatted-body";
-import { MessageAttachments } from "../messages/message-attachments";
+import {
+  collectMessagePhotos,
+  ImageLightbox,
+  MessageAttachments,
+} from "../messages/message-attachments";
 import { splitTextAndGif } from "../../lib/gif-message";
 import { AvatarContent } from "../ui/avatar-content";
 import { formatShortTime } from "../messages/message-list";
@@ -110,12 +115,15 @@ export function ThreadDrawer({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (e.defaultPrevented || document.querySelector('[role="dialog"]')) {
+          return;
+        }
         e.preventDefault();
         onClose();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onClose]);
 
   const threadQuery = useQuery<ThreadCache>({
@@ -308,7 +316,15 @@ export function ThreadDrawer({
   };
 
   const parentMessage = threadQuery.data?.parentMessage;
-  const replies = threadQuery.data?.replies ?? [];
+  const replies = useMemo(() => threadQuery.data?.replies ?? [], [threadQuery.data?.replies]);
+  const hiddenIds = useHiddenMessagesStore((s) => s.byUser[currentUserId]);
+  const threadPhotos = useMemo(
+    () => collectMessagePhotos(parentMessage ? [parentMessage, ...replies] : replies, hiddenIds),
+    [parentMessage, replies, hiddenIds],
+  );
+  const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
+  const activePhotoId =
+    openPhotoId && threadPhotos.some((p) => p.id === openPhotoId) ? openPhotoId : null;
   const replyCount = parentMessage?.replyCount ?? replies.filter((r) => !r.optimisticStatus).length;
 
   return (
@@ -379,9 +395,14 @@ export function ThreadDrawer({
                         <>
                           {hasText && (
                             <FormattedBody
+                              workspaceId={workspaceId}
                               body={text}
                               mentionTargets={mentionTargets}
                               currentUserId={currentUserId}
+                              channelLinks={parentMessage.channelLinks}
+                              onChannelClick={(cid) =>
+                                window.location.assign(`/w/${workspaceId}/c/${cid}`)
+                              }
                             />
                           )}
                           {gifUrl && (
@@ -401,6 +422,7 @@ export function ThreadDrawer({
                               attachments={parentMessage.attachments}
                               workspaceId={workspaceId}
                               hasText={hasText}
+                              onPreviewImage={(preview) => setOpenPhotoId(preview.startId)}
                             />
                           )}
                         </>
@@ -483,9 +505,14 @@ export function ThreadDrawer({
                               <>
                                 {hasText && (
                                   <FormattedBody
+                                    workspaceId={workspaceId}
                                     body={text}
                                     mentionTargets={mentionTargets}
                                     currentUserId={currentUserId}
+                                    channelLinks={reply.channelLinks}
+                                    onChannelClick={(cid) =>
+                                      window.location.assign(`/w/${workspaceId}/c/${cid}`)
+                                    }
                                   />
                                 )}
                                 {gifUrl && (
@@ -505,6 +532,7 @@ export function ThreadDrawer({
                                     attachments={reply.attachments}
                                     workspaceId={workspaceId}
                                     hasText={hasText}
+                                    onPreviewImage={(preview) => setOpenPhotoId(preview.startId)}
                                   />
                                 )}
                               </>
@@ -576,6 +604,16 @@ export function ThreadDrawer({
         onJoinChannel={async () => {}}
         onSendMessage={handleSendReply}
       />
+
+      {activePhotoId && (
+        <ImageLightbox
+          images={threadPhotos}
+          currentId={activePhotoId}
+          onSelectId={setOpenPhotoId}
+          workspaceId={workspaceId}
+          onClose={() => setOpenPhotoId(null)}
+        />
+      )}
     </DrawerShell>
   );
 }

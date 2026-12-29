@@ -92,4 +92,17 @@ describe("Composer links, code blocks and numbered lists", () => {
       expect(toWebLink(bad)).toBeNull();
     }
   });
+
+  it("parses <#channelId> inside bold marks alongside safe links", () => {
+    const cid = "01936b8e-7c00-7000-8000-000000000021";
+    const doc = parseMarkdownToTipTapContent(
+      `**<#${cid}>** and [docs](https://example.com/)`,
+      (id) => (id === cid ? "engineering" : null),
+    );
+    const para = doc.content?.[0]?.content ?? [];
+    const boldMention = para.find((n) => n.type === "mention" && n.attrs?.id === `channel:${cid}`);
+    expect(boldMention?.attrs?.label).toBe("#engineering");
+    expect(boldMention?.marks).toEqual([{ type: "bold" }]);
+    expect(serializeTipTapToMarkdown(doc)).toBe(`**<#${cid}>** and [docs](https://example.com/)`);
+  });
 });

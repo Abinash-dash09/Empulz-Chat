@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { PollDto } from "@empulz/shared";
 import { apiClient, handleRefreshFailure, requestTokenRefresh } from "../lib/api-client";
+import { resolveClientChannelLinks } from "../lib/channel-links";
 import {
   applyServerEvent,
   applyThreadServerEvent,
@@ -89,6 +90,22 @@ export function clearActiveChannelContext(channelId: string): void {
   }
 }
 
+const recentlyDeletedChannels = new Map<string, number>();
+
+export function markChannelRecentlyDeleted(channelId: string): void {
+  recentlyDeletedChannels.set(channelId, Date.now() + 30_000);
+}
+
+export function wasChannelRecentlyDeleted(channelId: string): boolean {
+  const expiresAt = recentlyDeletedChannels.get(channelId);
+  if (!expiresAt) return false;
+  if (Date.now() > expiresAt) {
+    recentlyDeletedChannels.delete(channelId);
+    return false;
+  }
+  return true;
+}
+
 export function setActiveChannelPinnedAtBottom(pinned: boolean): void {
   activeChannelPinnedAtBottom = pinned;
 }
@@ -168,11 +185,10 @@ export function applyChannelUnreadUpdate(
 ): void {
   const isDirectMention = Array.isArray(msg.mentions) && msg.mentions.includes(currentUserId);
   const specials = Array.isArray(msg.specialMentions) ? msg.specialMentions : [];
-  const isBroadcastAll = specials.includes("channel") || specials.includes("everyone");
   const isCurrentUserOnline =
     useRealtimeStore.getState().presenceByWorkspace[workspaceId]?.[currentUserId] ?? true;
   const isHereBroadcast = specials.includes("here") && isCurrentUserOnline;
-  const hasMention = isDirectMention || isBroadcastAll || isHereBroadcast;
+  const hasMention = isDirectMention || isHereBroadcast;
   queryClient.setQueryData<ChannelDto[]>(workspaceKeys.channels(workspaceId), (prev) => {
     if (!prev) return prev;
     return prev.map((ch) => {
@@ -578,6 +594,46 @@ export function handleRealtimeFrame(frame: RealtimeIncomingFrame): void {
     return;
   }
 
+  if (frame.type === "channel.deleted" && frame.workspaceId && frame.channelId) {
+    markChannelRecentlyDeleted(frame.channelId);
+    const payload = frame.data as { name?: string | null } | undefined;
+    const prevChannels =
+      queryClient.getQueryData<ChannelDto[]>(workspaceKeys.channels(frame.workspaceId)) ?? [];
+    const deletedName =
+      payload?.name ??
+      prevChannels.find((c) => c.id === frame.channelId && c.type !== "dm")?.name ??
+      "channel";
+    const remainingChannels = prevChannels.filter((ch) => ch.id !== frame.channelId);
+
+    queryClient.setQueryData<ChannelDto[]>(
+      workspaceKeys.channels(frame.workspaceId),
+      remainingChannels,
+    );
+    queryClient.removeQueries({
+      queryKey: workspaceKeys.channelDetail(frame.workspaceId, frame.channelId),
+    });
+    queryClient.removeQueries({
+      queryKey: messageKeys.channel(frame.workspaceId, frame.channelId),
+    });
+
+    const isViewingDeleted =
+      (activeChannelContext?.workspaceId === frame.workspaceId &&
+        activeChannelContext?.channelId === frame.channelId) ||
+      (typeof window !== "undefined" && window.location.pathname.includes(`/c/${frame.channelId}`));
+
+    if (isViewingDeleted) {
+      const generalChannel = remainingChannels.find((c) => c.type !== "dm" && c.name === "general");
+      const targetUrl = generalChannel
+        ? `/w/${frame.workspaceId}/c/${generalChannel.id}`
+        : `/w/${frame.workspaceId}`;
+      useUiStore.getState().showToast(`#${deletedName} was deleted`);
+      if (appNavigator) {
+        appNavigator(targetUrl, { replace: true });
+      }
+    }
+    return;
+  }
+
   if (frame.type === "channel.member_removed" && frame.workspaceId && frame.channelId) {
     const payload = frame.data as { userId?: string } | undefined;
     void queryClient.invalidateQueries({
@@ -627,17 +683,38 @@ export function handleRealtimeFrame(frame: RealtimeIncomingFrame): void {
   }
 
   if (MESSAGE_EVENT_TYPES.has(frame.type) && frame.workspaceId && frame.channelId) {
+    let effectiveFrame = frame;
+    if (
+      (frame.type === "message.created" ||
+        frame.type === "message.updated" ||
+        frame.type === "message.thread_reply") &&
+      frame.data &&
+      typeof frame.data === "object"
+    ) {
+      const msgData = frame.data as MessageDto;
+      const enrichedLinks = resolveClientChannelLinks(
+        frame.workspaceId,
+        msgData.body,
+        msgData.channelLinks,
+      );
+      if (enrichedLinks !== msgData.channelLinks) {
+        effectiveFrame = {
+          ...frame,
+          data: { ...msgData, channelLinks: enrichedLinks },
+        };
+      }
+    }
     const key = messageKeys.channel(frame.workspaceId, frame.channelId);
     const currentUserId = useAuthStore.getState().user?.id ?? "";
     queryClient.setQueryData<ChannelMessageCache>(key, (prev) => {
       if (!prev) return prev;
-      return applyServerEvent(prev, frame, currentUserId);
+      return applyServerEvent(prev, effectiveFrame, currentUserId);
     });
 
     // Also update any active/cached thread drawer caches in this channel
     queryClient.setQueriesData<ThreadCache>(
       { queryKey: threadKeys.channel(frame.workspaceId, frame.channelId) },
-      (prev) => applyThreadServerEvent(prev, frame, currentUserId),
+      (prev) => applyThreadServerEvent(prev, effectiveFrame, currentUserId),
     );
 
     if (frame.type === "message.pinned") {
@@ -682,8 +759,8 @@ export function handleRealtimeFrame(frame: RealtimeIncomingFrame): void {
       }
     }
 
-    if (frame.type === "message.created") {
-      const msg = frame.data as MessageDto | undefined;
+    if (effectiveFrame.type === "message.created") {
+      const msg = effectiveFrame.data as MessageDto | undefined;
       if (msg?.authorId) {
         clearTypingUser(frame.workspaceId, frame.channelId, msg.authorId);
       }

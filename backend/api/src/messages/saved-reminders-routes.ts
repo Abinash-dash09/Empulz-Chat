@@ -6,7 +6,9 @@ import {
   listSavedMessagesQuerySchema,
   saveMessageSchema,
   z,
+  type ChannelLinkDto,
 } from "@empulz/shared";
+import { pickChannelLinksForBody, resolveChannelLinksForViewer } from "./channel-links.js";
 import type { AppDependencies } from "../app.js";
 import { createRequireAuth } from "../auth/middleware.js";
 import { canAccessChannel, createRequireWorkspaceMember } from "../authz/index.js";
@@ -38,7 +40,7 @@ interface SavedMessageJoinedRow {
   author_avatar_url: string | null;
 }
 
-function serializeSavedMessage(row: SavedMessageJoinedRow) {
+function serializeSavedMessage(row: SavedMessageJoinedRow, channelLinks?: ChannelLinkDto[]) {
   return {
     id: row.id,
     workspaceId: row.workspace_id,
@@ -51,7 +53,8 @@ function serializeSavedMessage(row: SavedMessageJoinedRow) {
       channelId: row.channel_id,
       channelName: row.channel_name ?? null,
       channelType: row.channel_type,
-      body: row.body ?? null,
+      body: row.body,
+      ...(channelLinks && channelLinks.length > 0 ? { channelLinks } : {}),
       createdAt: new Date(row.msg_created_at).toISOString(),
       author: {
         id: row.author_id,
@@ -171,7 +174,18 @@ export const savedRemindersRoutes: FastifyPluginAsync<{ deps: AppDependencies }>
             [savedId],
           );
 
-          return { savedMessage: serializeSavedMessage(joinedRes.rows[0]!) };
+          const savedRow = joinedRes.rows[0]!;
+          const linksMap = await resolveChannelLinksForViewer(
+            client,
+            { workspaceId, userId: principal.userId, workspaceRole },
+            [savedRow.body],
+          );
+          return {
+            savedMessage: serializeSavedMessage(
+              savedRow,
+              pickChannelLinksForBody(savedRow.body, linksMap),
+            ),
+          };
         },
       );
 
@@ -281,8 +295,15 @@ export const savedRemindersRoutes: FastifyPluginAsync<{ deps: AppDependencies }>
 
           const hasMore = res.rows.length > query.limit;
           const sliced = hasMore ? res.rows.slice(0, query.limit) : res.rows;
+          const linksMap = await resolveChannelLinksForViewer(
+            client,
+            { workspaceId, userId: principal.userId, workspaceRole: request.membership!.role },
+            sliced.map((r) => r.body),
+          );
           return {
-            items: sliced.map(serializeSavedMessage),
+            items: sliced.map((row) =>
+              serializeSavedMessage(row, pickChannelLinksForBody(row.body, linksMap)),
+            ),
             nextCursor: hasMore && sliced.length > 0 ? sliced[sliced.length - 1]!.id : null,
           };
         },
@@ -383,15 +404,40 @@ export const savedRemindersRoutes: FastifyPluginAsync<{ deps: AppDependencies }>
 
       let bullmqJobId: string | null = null;
       if (deps.reminderDispatcher) {
-        bullmqJobId = await deps.reminderDispatcher.enqueueDelayed(
-          {
-            reminderId,
-            workspaceId,
-            userId: principal.userId,
-            messageId,
-          },
-          delayMs,
-        );
+        try {
+          bullmqJobId = await deps.reminderDispatcher.enqueueDelayed(
+            {
+              reminderId,
+              workspaceId,
+              userId: principal.userId,
+              messageId,
+            },
+            delayMs,
+          );
+        } catch (err) {
+          request.log.warn({ err, reminderId }, "Failed to enqueue reminder job");
+          await withTenantContext(
+            pool,
+            { workspaceId, userId: principal.userId },
+            async (_tx, client) => {
+              await client.query(
+                `UPDATE message_reminders
+                 SET status = 'cancelled'
+                 WHERE id = $1 AND workspace_id = $2 AND user_id = $3`,
+                [reminderId, workspaceId, principal.userId],
+              );
+            },
+          ).catch((cancelErr) => {
+            request.log.warn({ err: cancelErr, reminderId }, "Failed to cancel unqueued reminder");
+          });
+          return reply.status(503).send({
+            error: {
+              code: "SERVICE_UNAVAILABLE",
+              message: "Reminder queue is temporarily unavailable; please try again.",
+              requestId: request.id,
+            },
+          });
+        }
       }
 
       const updatedReminder = await withTenantContext(
@@ -451,7 +497,14 @@ export const savedRemindersRoutes: FastifyPluginAsync<{ deps: AppDependencies }>
       );
 
       if (cancelledJobId && deps.reminderDispatcher) {
-        await deps.reminderDispatcher.cancelJob(cancelledJobId);
+        try {
+          await deps.reminderDispatcher.cancelJob(cancelledJobId);
+        } catch (err) {
+          request.log.warn(
+            { err, reminderId, cancelledJobId },
+            "Failed to cancel reminder job in queue after DB update",
+          );
+        }
       }
 
       return reply.status(204).send();

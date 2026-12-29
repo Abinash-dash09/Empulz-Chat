@@ -13,7 +13,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { parseSearchQuery, type SearchMessageItemDto } from "@empulz/shared";
+import { parseSearchQuery, type ChannelLinkDto, type SearchMessageItemDto } from "@empulz/shared";
 import { synthesizeSearch, type SearchSynthesisDto } from "../../lib/ai-api";
 import { searchMessages } from "../../lib/messages-api";
 import type { ChannelDto, WorkspaceMemberDto } from "../../lib/workspace-api";
@@ -102,6 +102,73 @@ function renderHighlightedBody(body: string, textQuery: string): React.ReactNode
       <React.Fragment key={idx}>{part}</React.Fragment>
     ),
   );
+}
+
+function renderSearchBody(
+  body: string,
+  textQuery: string,
+  channelLinks: ChannelLinkDto[] | undefined,
+  onChannelClick: (channelId: string) => void,
+): React.ReactNode {
+  const tokenRegex = /<#([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>/gi;
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+  while ((match = tokenRegex.exec(body)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(
+        <React.Fragment key={`t-${keyIdx++}`}>
+          {renderHighlightedBody(body.slice(lastIndex, match.index), textQuery)}
+        </React.Fragment>,
+      );
+    }
+    const channelId = match[1]!;
+    const resolved = channelLinks?.find((c) => c.id.toLowerCase() === channelId.toLowerCase());
+    if (resolved?.accessible && resolved.name) {
+      nodes.push(
+        <span
+          key={`cl-${keyIdx++}`}
+          role="link"
+          tabIndex={0}
+          data-testid="channel-link-pill"
+          onClick={(e) => {
+            e.stopPropagation();
+            onChannelClick(channelId);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              onChannelClick(channelId);
+            }
+          }}
+          className="inline-flex items-center px-1 py-0.5 rounded bg-[var(--accent-primary-soft)] text-primary font-medium hover:underline cursor-pointer"
+        >
+          #{resolved.name}
+        </span>,
+      );
+    } else {
+      nodes.push(
+        <span
+          key={`clp-${keyIdx++}`}
+          data-testid="channel-link-private"
+          className="inline-flex items-center px-1 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--text-muted)] font-medium"
+        >
+          #private-channel
+        </span>,
+      );
+    }
+    lastIndex = match.index + match[0].length;
+  }
+  if (lastIndex < body.length) {
+    nodes.push(
+      <React.Fragment key={`t-${keyIdx}`}>
+        {renderHighlightedBody(body.slice(lastIndex), textQuery)}
+      </React.Fragment>,
+    );
+  }
+  return nodes;
 }
 
 function formatResultTime(isoOrDate: Date | string): string {
@@ -853,7 +920,15 @@ export function MessageSearchModal({
 
                     {item.body.trim().length > 0 && (
                       <p className="text-[13.5px] text-[var(--text-primary)] whitespace-pre-wrap break-words">
-                        {renderHighlightedBody(item.body, highlightTextQuery)}
+                        {renderSearchBody(
+                          item.body,
+                          highlightTextQuery,
+                          item.channelLinks,
+                          (cid) => {
+                            onOpenChange(false);
+                            onSelectChannel(cid);
+                          },
+                        )}
                       </p>
                     )}
 

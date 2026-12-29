@@ -29,6 +29,8 @@ type LoginResponse =
       mfaRequired?: false;
       accessToken: string;
       user: AuthUser;
+      emailDeliveryEnabled?: boolean;
+      emailVerificationRequired?: boolean;
     }
   | {
       mfaRequired: true;
@@ -102,7 +104,10 @@ export function LoginView() {
         return;
       }
 
-      setAuth(data.accessToken, data.user);
+      setAuth(data.accessToken, data.user, {
+        emailDeliveryEnabled: data.emailDeliveryEnabled,
+        emailVerificationRequired: data.emailVerificationRequired,
+      });
       navigate(sanitizeNext(nextParam), { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.code === "ACCOUNT_PENDING_DELETION") {
@@ -131,7 +136,10 @@ export function LoginView() {
         setUseRecoveryCode(false);
         return;
       }
-      setAuth(data.accessToken, data.user);
+      setAuth(data.accessToken, data.user, {
+        emailDeliveryEnabled: data.emailDeliveryEnabled,
+        emailVerificationRequired: data.emailVerificationRequired,
+      });
       navigate(sanitizeNext(nextParam), { replace: true });
     } catch (err) {
       setFormError(formatAuthErrorMessage(err));
@@ -150,14 +158,19 @@ export function LoginView() {
         { method: "POST" },
       );
       const authResponse = await startAuthentication({ optionsJSON: options });
-      const data = await apiClient<{ accessToken: string; user: AuthUser }>(
-        "/auth/passkeys/auth-verify",
-        {
-          method: "POST",
-          body: JSON.stringify({ response: authResponse }),
-        },
-      );
-      setAuth(data.accessToken, data.user);
+      const data = await apiClient<{
+        accessToken: string;
+        user: AuthUser;
+        emailDeliveryEnabled?: boolean;
+        emailVerificationRequired?: boolean;
+      }>("/auth/passkeys/auth-verify", {
+        method: "POST",
+        body: JSON.stringify({ response: authResponse }),
+      });
+      setAuth(data.accessToken, data.user, {
+        emailDeliveryEnabled: data.emailDeliveryEnabled,
+        emailVerificationRequired: data.emailVerificationRequired,
+      });
       navigate(sanitizeNext(nextParam), { replace: true });
     } catch (err) {
       setFormError(formatAuthErrorMessage(err));
@@ -172,7 +185,12 @@ export function LoginView() {
     setFormError(null);
     setIsSubmitting(true);
     try {
-      const data = await apiClient<{ accessToken: string; user: AuthUser }>("/auth/mfa/verify", {
+      const data = await apiClient<{
+        accessToken: string;
+        user: AuthUser;
+        emailDeliveryEnabled?: boolean;
+        emailVerificationRequired?: boolean;
+      }>("/auth/mfa/verify", {
         method: "POST",
         body: JSON.stringify({
           mfaTicket,
@@ -180,7 +198,10 @@ export function LoginView() {
           isRecoveryCode: useRecoveryCode,
         }),
       });
-      setAuth(data.accessToken, data.user);
+      setAuth(data.accessToken, data.user, {
+        emailDeliveryEnabled: data.emailDeliveryEnabled,
+        emailVerificationRequired: data.emailVerificationRequired,
+      });
       navigate(sanitizeNext(nextParam), { replace: true });
     } catch (err) {
       setFormError(formatAuthErrorMessage(err));

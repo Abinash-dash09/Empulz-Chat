@@ -72,6 +72,8 @@ export interface WorkspaceInviteDto {
 
 export interface EmailInviteResponseDto {
   ok: boolean;
+  emailSent?: boolean;
+  emailWarning?: string;
   invite: {
     id: string;
     email: string;
@@ -663,6 +665,17 @@ export async function unarchiveChannel(workspaceId: string, channelId: string): 
       method: "POST",
     },
   );
+}
+
+export async function deleteChannel(
+  workspaceId: string,
+  channelId: string,
+  name: string,
+): Promise<void> {
+  await apiClient<void>(`/workspaces/${workspaceId}/channels/${channelId}`, {
+    method: "DELETE",
+    body: JSON.stringify({ name }),
+  });
 }
 
 export async function listChannelMembers(

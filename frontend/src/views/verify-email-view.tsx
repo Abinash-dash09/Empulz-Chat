@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { CheckCircle2, Loader2, MailWarning, XCircle } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { confirmEmailVerification, requestEmailVerification } from "../lib/auth-api";
 import { formatAuthErrorMessage } from "../lib/error-formatter";
+import { signOut } from "../lib/sign-out";
 import { useAuthStore } from "../stores/auth";
 import {
   AUTH_LABEL_CLASS,
@@ -29,10 +30,12 @@ function confirmOnce(token: string) {
 
 export function VerifyEmailView() {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const token = (searchParams.get("token") ?? "").trim();
 
   const authStatus = useAuthStore((s) => s.status);
   const currentUser = useAuthStore((s) => s.user);
+  const emailDeliveryEnabled = useAuthStore((s) => s.emailDeliveryEnabled);
   const setUser = useAuthStore((s) => s.setUser);
 
   const [state, setState] = useState<VerifyState>(() => (token ? "loading" : "missing"));
@@ -142,46 +145,66 @@ export function VerifyEmailView() {
             </div>
             <div className="space-y-1">
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                {state === "missing"
-                  ? "Verification link incomplete"
-                  : "Invalid or expired verification link"}
+                {state === "missing" && currentUser && !currentUser.emailVerified
+                  ? "Verify your email"
+                  : state === "missing"
+                    ? "Verification link incomplete"
+                    : "Invalid or expired verification link"}
               </h2>
               <p className="text-sm text-[var(--text-secondary)]">
                 {state === "error" && errorMessage
                   ? errorMessage
-                  : "Request a fresh verification email below."}
+                  : currentUser && !currentUser.emailVerified
+                    ? `Check ${currentUser.email} for your verification link or request a new one below.`
+                    : "Request a fresh verification email below."}
               </p>
             </div>
 
             {resendFeedback && <AuthAlertBanner variant="info" message={resendFeedback} />}
             {resendError && <AuthAlertBanner variant="error" message={resendError} />}
 
-            <form
-              onSubmit={(e) => void handleRequestNewLink(e)}
-              className="space-y-3 pt-1 text-left"
-            >
-              {!currentUser && (
-                <div className="space-y-1.5">
-                  <label htmlFor="resend-email" className={AUTH_LABEL_CLASS}>
-                    Account email
-                  </label>
-                  <input
-                    id="resend-email"
-                    type="email"
-                    required
-                    value={resendEmail}
-                    onChange={(e) => setResendEmail(e.target.value)}
-                    placeholder="Enter your account email"
-                    aria-label="Account email"
-                    className={authInputClass(false)}
-                  />
-                </div>
-              )}
-              <Button type="submit" disabled={resendSending} className="w-full">
-                {resendSending && <Loader2 className="h-4 w-4 animate-spin mr-1.5" />}
-                Request new link
+            {(!currentUser || emailDeliveryEnabled) && (
+              <form
+                onSubmit={(e) => void handleRequestNewLink(e)}
+                className="space-y-3 pt-1 text-left"
+              >
+                {!currentUser && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="resend-email" className={AUTH_LABEL_CLASS}>
+                      Account email
+                    </label>
+                    <input
+                      id="resend-email"
+                      type="email"
+                      required
+                      value={resendEmail}
+                      onChange={(e) => setResendEmail(e.target.value)}
+                      placeholder="Enter your account email"
+                      aria-label="Account email"
+                      className={authInputClass(false)}
+                    />
+                  </div>
+                )}
+                <Button type="submit" disabled={resendSending} className="w-full">
+                  {resendSending && <Loader2 className="h-4 w-4 animate-spin mr-1.5" />}
+                  {currentUser ? "Resend email" : "Request new link"}
+                </Button>
+              </form>
+            )}
+
+            {currentUser && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={async () => {
+                  await signOut();
+                  navigate("/login");
+                }}
+                className="w-full"
+              >
+                Log out
               </Button>
-            </form>
+            )}
           </div>
         )}
       </AuthCard>

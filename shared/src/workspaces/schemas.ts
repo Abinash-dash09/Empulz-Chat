@@ -5,7 +5,7 @@ export const ASSIGNABLE_WORKSPACE_ROLES = ["admin", "member"] as const;
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 export type AssignableWorkspaceRole = (typeof ASSIGNABLE_WORKSPACE_ROLES)[number];
 
-export const WORKSPACE_TEAMS = ["tech", "sales", "general", "design"] as const;
+export const WORKSPACE_TEAMS = ["tech", "sales", "general"] as const;
 export type WorkspaceTeam = (typeof WORKSPACE_TEAMS)[number];
 
 export const DEFAULT_SERVER_ID = "01936000-0000-7000-8000-000000000001" as const;

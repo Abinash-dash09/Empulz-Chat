@@ -1,3 +1,5 @@
+import { formatChannelLinksInText } from "@empulz/shared";
+import { resolveClientChannelLinks } from "./channel-links";
 import { splitTextAndGif } from "./gif-message";
 import type { MessageDto } from "./message-cache";
 import { queryClient } from "./query-client";
@@ -15,7 +17,11 @@ const DEFAULT_PREFERENCE: ChannelNotificationPreferenceDto = { level: "all", mut
 /** One line of plain text. One-time messages never reveal what they say. */
 export function getMessagePreview(msg: MessageDto): string {
   if (msg.isOneTimeView) return "Sent a one-time message";
-  const { text: body, gifUrl } = splitTextAndGif(msg.body);
+  const { text: rawBody, gifUrl } = splitTextAndGif(msg.body);
+  const body = formatChannelLinksInText(
+    rawBody,
+    resolveClientChannelLinks(undefined, rawBody, msg.channelLinks),
+  );
   const text = body
     .replace(/```/g, " ")
     .replace(/^\s*(?:#{1,3}|>|[-*]|\d+\.)\s+/gm, "")

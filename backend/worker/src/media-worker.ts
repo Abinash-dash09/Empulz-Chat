@@ -15,7 +15,7 @@ import {
   type ProcessMediaDeps,
   type ProcessMediaOutcome,
 } from "@empulz/api/integrations";
-import { BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
+import { attachWorkerErrorHandler, BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS } from "./bullmq.js";
 
 export {
   EICAR_TEST_SIGNATURE,
@@ -70,10 +70,12 @@ export function createMediaProcessingWorker(
     {
       connection: options.connection,
       concurrency: options.concurrency ?? 2,
-      autorun: options.autorun,
+      autorun: options.autorun ?? true,
       ...BULLMQ_LOW_OVERHEAD_WORKER_OPTIONS,
     },
   );
+
+  attachWorkerErrorHandler(worker, MEDIA_PROCESSING_QUEUE_NAME, options.logger);
 
   worker.on("failed", (job, err) => {
     options.logger?.error?.({ jobId: job?.id, err }, "Media processing BullMQ job failed");

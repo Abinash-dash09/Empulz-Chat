@@ -166,6 +166,13 @@ describe("Channel Lifecycle Integration Tests (Phase 2.2)", () => {
       type: "public",
     });
 
+    // Outsider leaves the public channel so they are NOT a member
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${ws.id}/channels/${channelId}/leave`,
+      headers: authed(outsider.token),
+    });
+
     // Outsider is NOT a member of the channel
     const patchRes = await app.inject({
       method: "PATCH",

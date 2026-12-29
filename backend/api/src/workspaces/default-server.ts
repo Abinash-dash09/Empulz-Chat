@@ -12,13 +12,11 @@ import { recordTenantAuditLog } from "./audit.js";
 export const TEAM_LOCKED_CHANNELS: Record<Exclude<WorkspaceTeam, "general">, readonly string[]> = {
   tech: ["techies", "bugs-and-fixes"],
   sales: ["sales-team", "leads-and-clients"],
-  design: ["design-studio"],
 };
 
 export const ALL_TEAM_LOCKED_CHANNEL_NAMES = [
   ...TEAM_LOCKED_CHANNELS.tech,
   ...TEAM_LOCKED_CHANNELS.sales,
-  ...TEAM_LOCKED_CHANNELS.design,
 ] as const;
 
 const WELCOME_GUIDE_BODY = `Welcome to **Empulz Chat**! Here is a quick guide to get started:
@@ -78,11 +76,6 @@ const DEFAULT_SERVER_CATEGORIES: readonly CategorySpec[] = [
       { name: "sales-team", type: "private", isListed: true, team: "sales" },
       { name: "leads-and-clients", type: "private", isListed: true, team: "sales" },
     ],
-  },
-  {
-    name: "Design",
-    position: 4,
-    channels: [{ name: "design-studio", type: "private", isListed: true, team: "design" }],
   },
 ];
 
@@ -211,11 +204,38 @@ export async function ensureDefaultServerInTx(
   return { created: true, superAdminJoinedEvents };
 }
 
+export async function addWorkspaceMembersToChannelInTx(
+  client: PoolClient,
+  params: {
+    workspaceId: string;
+    channelId: string;
+    excludeUserId?: string;
+  },
+): Promise<string[]> {
+  const { workspaceId, channelId, excludeUserId } = params;
+  const res = await client.query<{ user_id: string }>(
+    `INSERT INTO channel_members (channel_id, workspace_id, user_id, last_read_message_id)
+     SELECT c.id, $2, wm.user_id, c.last_message_id
+     FROM channels c
+     JOIN workspace_members wm
+       ON wm.workspace_id = $2
+      AND wm.is_guest = false
+     WHERE c.id = $1
+       AND c.workspace_id = $2
+       AND ($3::uuid IS NULL OR wm.user_id <> $3::uuid)
+     ON CONFLICT (channel_id, user_id) DO NOTHING
+     RETURNING user_id`,
+    [channelId, workspaceId, excludeUserId ?? null],
+  );
+  return res.rows.map((r) => r.user_id);
+}
+
 /**
  * Shared channel auto-join function used by team codes, invite redemption, and domain auto-join.
- * - For the default server ("Empulz Chat"): joins Start here + Everyone + the user's team channels
- *   (or all default server channels if `isSuperAdmin` is true).
- * - For any other workspace: keeps the standard behavior (`general`, `random`).
+ * - Skips guests (`is_guest = true`).
+ * - Joins all public non-archived channels in the workspace.
+ * - For the default server ("Empulz Chat"): also joins the user's team channels,
+ *   or all team channels if `isSuperAdmin` or `isAdminOrAbove` is true.
  */
 export async function joinDefaultServerChannelsInTx(
   client: PoolClient,
@@ -224,19 +244,28 @@ export async function joinDefaultServerChannelsInTx(
     userId: string;
     team?: WorkspaceTeam | null;
     isSuperAdmin?: boolean;
+    isAdminOrAbove?: boolean;
   },
 ): Promise<JoinedChannelEvent[]> {
-  const { workspaceId, userId, team = null, isSuperAdmin = false } = params;
+  const { workspaceId, userId, team = null, isSuperAdmin = false, isAdminOrAbove = false } = params;
+
+  const guestRes = await client.query<{ is_guest: boolean }>(
+    `SELECT is_guest FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 LIMIT 1`,
+    [workspaceId, userId],
+  );
+  if (guestRes.rows[0]?.is_guest) {
+    return [];
+  }
 
   let channelsRes: { rows: Array<{ id: string; name: string | null }> };
   if (workspaceId === DEFAULT_SERVER_ID) {
-    if (isSuperAdmin) {
+    if (isSuperAdmin || isAdminOrAbove) {
       channelsRes = await client.query<{ id: string; name: string | null }>(
         `SELECT id, name
          FROM channels
          WHERE workspace_id = $1
            AND archived_at IS NULL
-           AND ((type = 'public' AND is_default = true) OR team IS NOT NULL)`,
+           AND (type = 'public' OR team IS NOT NULL)`,
         [workspaceId],
       );
     } else if (team && team !== "general") {
@@ -245,7 +274,7 @@ export async function joinDefaultServerChannelsInTx(
          FROM channels
          WHERE workspace_id = $1
            AND archived_at IS NULL
-           AND ((type = 'public' AND is_default = true) OR team = $2)`,
+           AND (type = 'public' OR team = $2)`,
         [workspaceId, team],
       );
     } else {
@@ -254,8 +283,7 @@ export async function joinDefaultServerChannelsInTx(
          FROM channels
          WHERE workspace_id = $1
            AND archived_at IS NULL
-           AND type = 'public'
-           AND is_default = true`,
+           AND type = 'public'`,
         [workspaceId],
       );
     }
@@ -265,9 +293,8 @@ export async function joinDefaultServerChannelsInTx(
        FROM channels
        WHERE workspace_id = $1
          AND type = 'public'
-         AND archived_at IS NULL
-         AND name = ANY($2::text[])`,
-      [workspaceId, ["general", "random"]],
+         AND archived_at IS NULL`,
+      [workspaceId],
     );
   }
 
@@ -283,7 +310,7 @@ export async function joinDefaultServerChannelsInTx(
       [ch.id, workspaceId, userId],
     );
     if (memInsert.rows.length > 0) {
-      const shouldPostJoinNotice = workspaceId !== DEFAULT_SERVER_ID || ch.name === "general";
+      const shouldPostJoinNotice = ch.name === "general";
       const msg = shouldPostJoinNotice
         ? await channelEvents.onMemberJoined(client, {
             workspaceId,
@@ -355,18 +382,19 @@ export async function promoteUserToSuperAdminInTx(
        DO UPDATE SET role = 'superadmin'`,
       [wsId, userId],
     );
+    const joinedForWs = await joinDefaultServerChannelsInTx(client, {
+      workspaceId: wsId,
+      userId,
+      team: null,
+      isSuperAdmin: true,
+    });
     if (wsId === DEFAULT_SERVER_ID) {
-      joinedDefaultServerEvents = await joinDefaultServerChannelsInTx(client, {
-        workspaceId: wsId,
-        userId,
-        team: null,
-        isSuperAdmin: true,
-      });
+      joinedDefaultServerEvents = joinedForWs;
     }
     // Add to all existing private channels in this workspace (never type 'dm')
     const privRes = await client.query<{ channel_id: string }>(
-      `INSERT INTO channel_members (channel_id, workspace_id, user_id)
-       SELECT c.id, $1, $2
+      `INSERT INTO channel_members (channel_id, workspace_id, user_id, last_read_message_id)
+       SELECT c.id, $1, $2, c.last_message_id
        FROM channels c
        WHERE c.workspace_id = $1
          AND c.type = 'private'
