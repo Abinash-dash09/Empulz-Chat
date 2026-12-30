@@ -62,6 +62,18 @@ describe("Composer", () => {
     expect(box.querySelectorAll("ul > li")).toHaveLength(1);
   });
 
+  it("makes a new line on Enter with an on-screen keyboard", () => {
+    const onSend = renderComposer();
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "hello" } });
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    fireEvent.keyDown(box, { key: "Enter" });
+    vi.unstubAllGlobals();
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
   it("closes the emoji picker on an outside click and toggles it from its button", () => {
     renderComposer();
     const toggle = screen.getByRole("button", { name: /insert emoji/i });

@@ -162,7 +162,7 @@ function ActionButton({
       aria-expanded={hasMenu ? isActive : undefined}
       data-emoji-toggle={isEmojiToggle ? "" : undefined}
       onClick={(event) => onClick(event.currentTarget)}
-      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+      className={`flex h-7 w-7 pointer-coarse:h-9 pointer-coarse:w-9 shrink-0 items-center justify-center rounded-[9px] border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
         isActive
           ? "border-primary/60 bg-[var(--bg-elevated)] text-primary"
           : `border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] ${
@@ -276,7 +276,7 @@ export function AddReactionButton({ onPick }: { onPick: (emoji: string) => void 
           const button = event.currentTarget;
           setAnchor((current) => (current ? null : button));
         }}
-        className="w-7 h-7 rounded-full bg-surface hover:bg-subtle border border-[var(--border-hairline)] text-muted hover:text-text flex items-center justify-center text-[13px] cursor-pointer transition-colors"
+        className="w-7 h-7 pointer-coarse:w-9 pointer-coarse:h-9 rounded-full bg-surface hover:bg-subtle border border-[var(--border-hairline)] text-muted hover:text-text flex items-center justify-center text-[13px] cursor-pointer transition-colors"
       >
         +
       </button>

@@ -304,6 +304,10 @@ const BUILTIN_SLASH_DEFAULTS: SlashCommandItemDto[] = [
   },
 ];
 
+function hasTouchKeyboard(): boolean {
+  return window.matchMedia?.("(hover: none) and (pointer: coarse)").matches ?? false;
+}
+
 function toggleListSmart(
   ed: ReturnType<typeof useEditor>,
   list: "bulletList" | "orderedList" = "bulletList",
@@ -921,7 +925,8 @@ export function MessageComposer({
           }
         }
 
-        if (event.key === "Enter" && !event.shiftKey) {
+        // On-screen keyboards have no Shift + Enter: there Enter is a new line, the button sends
+        if (event.key === "Enter" && !event.shiftKey && !hasTouchKeyboard()) {
           event.preventDefault();
           st.handleSubmit();
           return true;
@@ -2003,7 +2008,7 @@ export function MessageComposer({
         )}
 
         {emojiPickerOpen && (
-          <div className="absolute bottom-full right-4 mb-2 z-30">
+          <div className="absolute bottom-full right-0 sm:right-4 mb-2 z-30">
             <EmojiPicker onSelect={insertEmojiAtCursor} onClose={() => setEmojiPickerOpen(false)} />
           </div>
         )}
@@ -2416,7 +2421,7 @@ export function MessageComposer({
               aria-label="Formatting toolbar"
               className="flex flex-wrap items-center justify-between gap-2 pt-1.5 mt-1.5 border-t border-[var(--border-hairline)]"
             >
-              <div className="flex items-center gap-0.5">
+              <div className="flex items-center gap-0.5 max-sm:w-full max-sm:[&>:not(.w-px)]:flex-1 max-sm:[&_button]:h-9 max-sm:[&>*]:min-w-0 max-sm:[&>button]:px-0 max-sm:[&>div>button]:w-full">
                 <button
                   type="button"
                   aria-label="Bold"
@@ -2742,7 +2747,7 @@ export function MessageComposer({
             </div>
           )}
           <div className="flex items-center justify-between gap-2 pt-2 mt-1 flex-nowrap min-w-0">
-            <div className="relative flex items-center gap-1 shrink-0">
+            <div className="relative flex items-center gap-1 shrink-0 pointer-coarse:[&>button]:h-9 pointer-coarse:[&>button]:min-w-9">
               {/* + (Add files etc.) */}
               <button
                 ref={plusButtonRef}
@@ -3059,11 +3064,13 @@ export function MessageComposer({
 
         {/* Below-Card Character Count & Shift+Enter Hint */}
         {mode === "create" && (
-          <div className="flex items-center justify-end gap-2 px-1.5 pt-1.5 min-h-[20px] text-[11.5px] text-muted">
+          <div className="flex items-center justify-end gap-2 px-1.5 sm:pt-1.5 sm:min-h-[20px] text-[11.5px] text-muted">
             <div className="flex items-center gap-3 shrink-0">
               {(trimmedLength > 0 || overLimit) && (
                 <span
                   className={`tabular-nums ${
+                    body.length >= NEAR_LIMIT_THRESHOLD ? "" : "max-sm:hidden"
+                  } ${
                     overLimit
                       ? "text-danger font-semibold"
                       : body.length >= NEAR_LIMIT_THRESHOLD

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, BellOff, Check } from "lucide-react";
 import { Button } from "../ui/button";
@@ -15,17 +15,21 @@ import { useUiStore } from "../../stores/ui";
 interface ChannelNotificationPopoverProps {
   workspaceId: string;
   channelId: string;
+  /** Also opened from the channel menu, which replaces the bell on phones */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }
 
 export function ChannelNotificationPopover({
   workspaceId,
   channelId,
+  open,
+  onOpenChange,
 }: ChannelNotificationPopoverProps) {
   const queryClient = useQueryClient();
   const showToast = useUiStore((s) => s.showToast);
   const setChannelMuted = useUiStore((s) => s.setChannelMuted);
-  const [open, setOpen] = useState(false);
-  const rootRef = useDismiss<HTMLDivElement>(open, () => setOpen(false));
+  const rootRef = useDismiss<HTMLDivElement>(open, () => onOpenChange(false));
 
   const prefQuery = useQuery({
     queryKey: workspaceKeys.channelNotificationPreference(workspaceId, channelId),
@@ -94,7 +98,7 @@ export function ChannelNotificationPopover({
       );
       setChannelMuted(channelId, updated.level === "muted" || updated.level === "nothing");
       showToast(`Notifications updated: ${input.label}`);
-      setOpen(false);
+      onOpenChange(false);
     },
   });
 
@@ -107,17 +111,18 @@ export function ChannelNotificationPopover({
   };
 
   return (
-    <div ref={rootRef} className="relative">
+    // On phones the menu lines up with the header, not with the button: it would leave the screen
+    <div ref={rootRef} className="sm:relative">
       <Button
         variant={open ? "primary" : "outline"}
         size="sm"
         type="button"
         data-testid="channel-notification-bell"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => onOpenChange(!open)}
         aria-label={isMuted ? "Channel notifications muted" : "Channel notification preferences"}
         title={isMuted ? "Alerts (muted)" : "Alerts"}
         aria-expanded={open}
-        className="relative gap-1.5 text-xs"
+        className="relative gap-1.5 text-xs max-sm:hidden"
       >
         {isMuted ? <BellOff className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
         {pref.level !== "all" && (
@@ -129,7 +134,7 @@ export function ChannelNotificationPopover({
         <div
           role="menu"
           aria-label="Channel notification preferences"
-          className="absolute right-0 top-full mt-1.5 z-40 w-72 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-surface p-2 shadow-[var(--shadow-lg)] text-xs"
+          className="absolute right-3 sm:right-0 top-full mt-1.5 z-40 w-72 max-sm:max-h-[65dvh] overflow-y-auto glass-popover rounded-[var(--radius-card)] p-2 text-xs"
         >
           <div className="px-2 py-1 text-[11px] font-display italic text-muted">
             Notification Level

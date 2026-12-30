@@ -140,6 +140,24 @@ function toCalendarDayKey(date: Date): string {
   ).padStart(2, "0")}`;
 }
 
+/** Heartbeat on both sides of the day between messages */
+function PulseMark() {
+  return (
+    <svg
+      viewBox="0 0 40 40"
+      className="h-[22px] w-[22px] mx-1 shrink-0 text-primary"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M1 21h5l3-4 4 7 6-21 7 34 5-21 3 5h5" />
+    </svg>
+  );
+}
+
 function formatDateDivider(iso: string, nowDate = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -964,13 +982,15 @@ export function MessageList({
                     <div
                       role="separator"
                       aria-label={`Date ${dateLabel}`}
-                      className="flex items-center gap-4 my-5 select-none"
+                      className="flex items-center my-5 select-none"
                     >
-                      <div className="flex-1 h-px bg-[var(--border-subtle)]" />
-                      <span className="font-display italic font-bold text-[13.5px] text-[var(--text-secondary)] px-1">
+                      <div className="flex-1 h-px bg-primary/60" />
+                      <PulseMark />
+                      <span className="italic font-normal text-[15px] text-text mx-2">
                         {dateLabel}
                       </span>
-                      <div className="flex-1 h-px bg-[var(--border-subtle)]" />
+                      <PulseMark />
+                      <div className="flex-1 h-px bg-primary/60" />
                     </div>
                   )}
 
@@ -1462,7 +1482,7 @@ export function MessageList({
                                     }}
                                     aria-pressed={reaction.reactedByMe}
                                     aria-label={`Reaction ${reaction.emoji} count ${reaction.count}`}
-                                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[13px] border transition-colors ${
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 pointer-coarse:py-1.5 rounded-full text-[13px] border transition-colors ${
                                       reaction.reactedByMe
                                         ? "bg-[var(--accent-primary-soft)] border-primary/40 text-text font-medium"
                                         : "bg-surface border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-subtle"

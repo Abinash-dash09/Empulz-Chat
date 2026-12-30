@@ -272,7 +272,12 @@ describe("Phase 3.3 Mentions Autocomplete & Navigation Web UI Tests", () => {
     // 1. Notification popover does not mention @everyone
     const { unmount: unmountPopover } = render(
       <QueryClientProvider client={queryClient}>
-        <ChannelNotificationPopover workspaceId={WS_ID} channelId={CH_ID} />
+        <ChannelNotificationPopover
+          workspaceId={WS_ID}
+          channelId={CH_ID}
+          open
+          onOpenChange={() => {}}
+        />
       </QueryClientProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: /channel notification/i }));

@@ -26,6 +26,18 @@ function renderWithQuery(ui: React.ReactElement) {
   return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
 }
 
+function Popover() {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <ChannelNotificationPopover
+      workspaceId="ws-1"
+      channelId="ch-1"
+      open={open}
+      onOpenChange={setOpen}
+    />
+  );
+}
+
 describe("ChannelNotificationPopover", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -33,7 +45,7 @@ describe("ChannelNotificationPopover", () => {
 
   it("closes on a click anywhere else and on Escape", async () => {
     mockGetPref.mockResolvedValue({ level: "all", mutedUntil: null });
-    renderWithQuery(<ChannelNotificationPopover workspaceId="ws-1" channelId="ch-1" />);
+    renderWithQuery(<Popover />);
     const bell = await screen.findByTestId("channel-notification-bell");
 
     fireEvent.click(bell);
@@ -51,7 +63,7 @@ describe("ChannelNotificationPopover", () => {
     mockGetPref.mockResolvedValue({ level: "all", mutedUntil: null });
     mockUpdatePref.mockResolvedValueOnce({ level: "mentions_only", mutedUntil: null });
 
-    renderWithQuery(<ChannelNotificationPopover workspaceId="ws-1" channelId="ch-1" />);
+    renderWithQuery(<Popover />);
 
     const bell = await screen.findByTestId("channel-notification-bell");
     fireEvent.click(bell);

@@ -173,7 +173,7 @@ describe("Responsive WorkspaceShell (Phone, Tablet & Desktop)", () => {
       </QueryClientProvider>,
     );
 
-    const toggle = await screen.findByTestId("mobile-sidebar-toggle");
+    let toggle = await screen.findByRole("button", { name: "Open channel menu" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle.className).toContain("min-h-[44px]");
     expect(toggle.className).toContain("min-w-[44px]");
@@ -206,6 +206,7 @@ describe("Responsive WorkspaceShell (Phone, Tablet & Desktop)", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "engineering" })).toBeInTheDocument();
     });
+    toggle = screen.getByRole("button", { name: "Open channel menu" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(document.body.style.overflow).toBe("");
 

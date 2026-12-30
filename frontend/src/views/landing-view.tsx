@@ -10,6 +10,7 @@ import { Link } from "react-router";
 import { Palette } from "lucide-react";
 import { ASSETS } from "../assets/marketing";
 import { ImageAsset, LandingArt } from "../components/marketing/LandingArtwork";
+import { LandingMobileMenu } from "../components/marketing/LandingMobileMenu";
 import { NewYearLanding, type LandingTarget } from "../components/newyear/new-year-landing";
 import { useOfferTheme } from "../hooks/useOfferTheme";
 import { usePointerMotion } from "../hooks/usePointerMotion";
@@ -263,7 +264,7 @@ export function LandingView() {
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,#fff6ec_15%,#ffe6ce_57%,#eb6713_100%)] desk:hidden" />
           </div>
           <div className="landing-layout mx-auto w-full pb-7 desk:shrink-0 desk:pb-[22px]">
-            <header className="relative z-20 mx-auto flex w-[92%] flex-wrap items-center justify-between gap-x-4 pt-3 enter-fade desk:h-[114px] desk:w-[1617.996px] desk:translate-x-[12px] desk:flex-nowrap desk:justify-start desk:gap-0 desk:pt-[9px]">
+            <header className="relative z-20 mx-auto flex w-[92%] items-center justify-between gap-x-2 pt-3 enter-fade desk:h-[114px] desk:w-[1617.996px] desk:translate-x-[12px] desk:justify-start desk:gap-0 desk:pt-[9px]">
               <Link
                 to="/"
                 aria-label="Empulz Chat home"
@@ -273,19 +274,19 @@ export function LandingView() {
                 <ImageAsset
                   file={ASSETS.empulzLogo}
                   alt="Empulz"
-                  className="h-auto w-[114px] object-cover desk:h-[75.789px] desk:w-[249.187px]"
+                  className="h-auto w-[100px] object-cover sm:w-[114px] desk:h-[75.789px] desk:w-[249.187px]"
                 />
-                <span className="h-6 w-px bg-[#d9a87c] desk:h-[43.636px]" />
+                <span className="h-6 w-px bg-[#d9a87c] max-[359px]:hidden desk:h-[43.636px]" />
                 <span className="hidden desk:ml-[40px] desk:block">
                   <ImageAsset file={ASSETS.iconNavChat} />
                 </span>
-                <span className="font-semi text-base desk:ml-[18px] desk:text-[22.278px]">
+                <span className="font-semi text-base max-[359px]:hidden desk:ml-[18px] desk:text-[22.278px]">
                   Chat
                 </span>
               </Link>
               <nav
                 aria-label="Main navigation"
-                className="order-3 flex w-full flex-wrap items-center gap-x-3 text-sm desk:order-0 desk:ml-[142px] desk:w-auto desk:flex-nowrap desk:gap-[48px]"
+                className="hidden items-center text-sm desk:ml-[142px] desk:flex desk:gap-[48px]"
                 onBlur={(event) => {
                   if (!event.currentTarget.contains(event.relatedTarget)) setMenu("");
                 }}
@@ -333,23 +334,29 @@ export function LandingView() {
                   Pricing
                 </button>
               </nav>
-              <div className="flex items-center gap-2 desk:ml-auto desk:gap-3">
+              <div className="flex shrink-0 items-center gap-1.5 desk:ml-auto desk:gap-3">
                 <button
                   type="button"
                   onClick={openPicker}
                   aria-label="Change theme"
                   title="Change theme"
-                  className="lift relative inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/80 bg-[#fff4ea80] px-3.5 text-sm font-semi text-[#1b1411] hover:bg-[#fff4ea] desk:h-[52.823px] desk:px-5 desk:text-[17px]"
+                  className="lift relative inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/80 bg-[#fff4ea80] w-11 text-sm font-semi text-[#1b1411] hover:bg-[#fff4ea] desk:h-[52.823px] desk:w-auto desk:px-5 desk:text-[17px]"
                 >
                   <Palette className="size-4 shrink-0" aria-hidden="true" />
-                  <span>Theme</span>
+                  <span className="hidden desk:inline">Theme</span>
                 </button>
                 <Link
                   to="/login"
-                  className="lift relative inline-flex min-h-11 items-center justify-center rounded-full border border-white/90 bg-[#fff4eab5] px-4 font-semi text-[#1b1411] hover:bg-[#fff4ea] desk:h-[52.823px] desk:w-[126.316px] desk:p-0 desk:text-[18.833px] desk:after:absolute desk:after:-inset-y-4 desk:after:inset-x-0"
+                  className="lift relative inline-flex min-h-11 items-center justify-center rounded-full border border-white/90 bg-[#fff4eab5] px-3.5 text-sm font-semi whitespace-nowrap text-[#1b1411] hover:bg-[#fff4ea] desk:h-[52.823px] desk:w-[126.316px] desk:p-0 desk:text-[18.833px] desk:after:absolute desk:after:-inset-y-4 desk:after:inset-x-0"
                 >
                   Sign In
                 </Link>
+                <LandingMobileMenu
+                  menus={menus}
+                  open={open}
+                  className="desk:hidden"
+                  panelClass="border-white/90 bg-[#fff6ecd9] text-[#1b1411]"
+                />
               </div>
             </header>
             <main>
