@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useSkinStore } from "../../stores/skin";
@@ -97,6 +97,22 @@ describe("Theme picker", () => {
     expect(screen.getByLabelText("Email address")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign In" })).toBeEnabled();
   });
+
+  it.each(["default", "newyear"] as const)(
+    "keeps the navigation behind three dots on phones (%s)",
+    (skin) => {
+      useSkinStore.setState({ skin });
+      render(<LandingView />, { wrapper: MemoryRouter });
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+      const menu = within(screen.getByRole("navigation", { name: "Menu" }));
+      for (const name of ["Product", "Solutions", "Resources"]) {
+        expect(menu.getByText(name)).toBeInTheDocument();
+      }
+      fireEvent.click(menu.getByRole("button", { name: "Pricing" }));
+      expect(menu.queryByText("Product")).not.toBeInTheDocument();
+      expect(document.querySelector("dialog")).toBeInTheDocument();
+    },
+  );
 
   it("opens the theme picker from the landing page button next to Sign In", () => {
     useSkinStore.setState({ skin: "default", pickerOpen: false });

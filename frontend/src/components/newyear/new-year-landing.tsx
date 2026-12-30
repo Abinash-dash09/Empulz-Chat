@@ -8,6 +8,7 @@ import { Palette } from "lucide-react";
 import { NEW_YEAR_ASSETS } from "../../assets/newyear";
 import { usePointerMotion } from "../../hooks/usePointerMotion";
 import { useSkinStore } from "../../stores/skin";
+import { LandingMobileMenu } from "../marketing/LandingMobileMenu";
 import { LandingSound } from "./landing-sound";
 
 const navWidths: Record<string, string> = {
@@ -102,7 +103,7 @@ export function NewYearLanding({ menus, features, open }: NewYearLandingProps) {
 
         {/* Wider windows spread the content out, up to a limit. */}
         <div className="mx-auto w-full min-[900px]:pb-[calc(61.751*var(--u))] desk:max-w-[calc(2500*var(--u))]">
-          <header className="enter-fade relative z-20 mx-auto grid w-[89%] grid-cols-[1fr_auto] items-center gap-y-3 pt-4 text-sm min-[900px]:mx-0 min-[900px]:ml-[5.643%] min-[900px]:w-[87.257%] min-[900px]:grid-cols-[1fr_auto_1fr] min-[900px]:gap-0 min-[900px]:pt-[calc(35*var(--u))]">
+          <header className="enter-fade relative z-20 mx-auto grid w-[92%] min-[400px]:w-[89%] grid-cols-[1fr_auto] items-center gap-y-3 pt-4 text-sm min-[900px]:mx-0 min-[900px]:ml-[5.643%] min-[900px]:w-[87.257%] min-[900px]:grid-cols-[1fr_auto_1fr] min-[900px]:gap-0 min-[900px]:pt-[calc(35*var(--u))]">
             <Link
               to="/"
               aria-label="Empulz Chat home"
@@ -111,18 +112,18 @@ export function NewYearLanding({ menus, features, open }: NewYearLandingProps) {
               <img
                 src={NEW_YEAR_ASSETS.landingEmpulz}
                 alt=""
-                className="h-[min(1.75rem,7.4vw)] w-auto max-w-none object-contain min-[640px]:h-8 min-[900px]:mt-[calc(2.28*var(--u))] min-[900px]:h-[calc(61.802*var(--u))] min-[900px]:w-[calc(219.029*var(--u))]"
+                className="h-[min(1.75rem,6.4vw)] w-auto max-w-none object-contain min-[640px]:h-8 min-[900px]:mt-[calc(2.28*var(--u))] min-[900px]:h-[calc(61.802*var(--u))] min-[900px]:w-[calc(219.029*var(--u))]"
               />
               <img
                 src={NEW_YEAR_ASSETS.landingChatLockup}
                 alt=""
-                className="h-[min(1.75rem,7.4vw)] w-auto max-w-none object-cover min-[640px]:h-8 min-[900px]:h-[calc(58*var(--u))] min-[900px]:w-[calc(194*var(--u))]"
+                className="hidden w-auto max-w-none object-cover min-[640px]:block min-[640px]:h-8 min-[900px]:h-[calc(58*var(--u))] min-[900px]:w-[calc(194*var(--u))]"
               />
             </Link>
 
             <nav
               aria-label="Main navigation"
-              className="col-span-full row-start-2 flex flex-wrap items-center justify-center gap-1.5 min-[900px]:col-span-1 min-[900px]:col-start-2 min-[900px]:row-start-1 min-[900px]:translate-x-[calc(26.23*var(--u))] min-[900px]:gap-[calc(11.65*var(--u))]"
+              className="hidden items-center justify-center min-[900px]:flex min-[900px]:col-start-2 min-[900px]:row-start-1 min-[900px]:translate-x-[calc(26.23*var(--u))] min-[900px]:gap-[calc(11.65*var(--u))]"
               onBlur={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null);
               }}
@@ -148,7 +149,7 @@ export function NewYearLanding({ menus, features, open }: NewYearLandingProps) {
                   <ul
                     id={`links-${name}`}
                     hidden={menu !== name}
-                    className={`absolute top-[calc(100%+10px)] z-30 w-48 rounded-2xl border border-white/25 bg-[#16172d] p-1.5 text-sm shadow-xl ${name === "Resources" ? "right-0 min-[900px]:right-auto min-[900px]:left-0" : "left-0"}`}
+                    className={`absolute top-[calc(100%+10px)] z-30 w-48 rounded-2xl border border-white/25 bg-[#16172d] p-1.5 text-sm shadow-xl left-0`}
                   >
                     {items.map((item) => (
                       <li key={item.label}>
@@ -196,10 +197,16 @@ export function NewYearLanding({ menus, features, open }: NewYearLandingProps) {
               />
               <Link
                 to="/login"
-                className={`${pill} bg-[#ffe3d9] px-3 font-bold-face font-bold text-[#211417] hover:bg-white min-[400px]:px-4 min-[900px]:h-[calc(55.922*var(--u))] min-[900px]:w-[calc(135.146*var(--u))] min-[900px]:px-0 min-[900px]:text-[calc(20.971*var(--u))]`}
+                className={`${pill} bg-[#ffe3d9] px-3 font-bold-face font-bold whitespace-nowrap text-[#211417] hover:bg-white min-[400px]:px-4 min-[900px]:h-[calc(55.922*var(--u))] min-[900px]:w-[calc(135.146*var(--u))] min-[900px]:px-0 min-[900px]:text-[calc(20.971*var(--u))]`}
               >
                 Sign In
               </Link>
+              <LandingMobileMenu
+                menus={menus}
+                open={open}
+                className="min-[900px]:hidden"
+                panelClass="border-white/25 bg-[#16172dd9] text-white"
+              />
             </div>
           </header>
 

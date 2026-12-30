@@ -43,7 +43,7 @@ export const DialogContent = React.forwardRef<
       {children}
       <DialogPrimitive.Close
         aria-label="Close dialog"
-        className="absolute right-4 top-4 rounded-[var(--radius-row)] p-1 text-muted hover:text-text hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors cursor-pointer"
+        className="tap-target absolute! right-4 top-4 rounded-[var(--radius-row)] p-1 text-muted hover:text-text hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors cursor-pointer"
       >
         <X className="h-4 w-4" />
       </DialogPrimitive.Close>

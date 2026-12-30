@@ -193,7 +193,7 @@ describe("DC-S1 Cmd+K / Ctrl+K Quick Switcher UI Tests", () => {
       </QueryClientProvider>,
     );
 
-    await screen.findByTestId("quick-switcher-trigger");
+    await screen.findByRole("button", { name: /^workspace menu/i });
 
     // 1. Open via Ctrl+K
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
@@ -208,8 +208,9 @@ describe("DC-S1 Cmd+K / Ctrl+K Quick Switcher UI Tests", () => {
       ).not.toBeInTheDocument();
     });
 
-    // 2. Open via sidebar trigger button
-    fireEvent.click(screen.getByTestId("quick-switcher-trigger"));
+    // 2. Open via the workspace menu
+    fireEvent.click(screen.getByRole("button", { name: /^workspace menu/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /jump to channel or person/i }));
     const input2 = await screen.findByPlaceholderText("Jump to a channel, DM, or member...");
 
     // Shows joined channels and members (excluding current user), with no Browse Public Channels section
@@ -251,8 +252,8 @@ describe("DC-S1 Cmd+K / Ctrl+K Quick Switcher UI Tests", () => {
     );
 
     // Unjoined #random is not shown in Quick Switcher
-    const trigger = await screen.findByTestId("quick-switcher-trigger");
-    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("button", { name: /^workspace menu/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /jump to channel or person/i }));
 
     const input = await screen.findByPlaceholderText("Jump to a channel, DM, or member...");
     fireEvent.change(input, { target: { value: "random" } });

@@ -12,8 +12,8 @@ interface AuthShellProps {
  */
 export function AuthShell({ children, maxWidthClass = "max-w-md" }: AuthShellProps) {
   return (
-    <div className="paper-canvas relative flex-1 min-h-screen flex items-center justify-center bg-background text-text px-4 py-12 overflow-y-auto select-text">
-      <div className={`relative z-10 w-full ${maxWidthClass}`}>{children}</div>
+    <div className="paper-canvas relative flex-1 h-full flex bg-background text-text px-4 py-8 sm:py-12 overflow-y-auto select-text">
+      <div className={`relative z-10 m-auto w-full ${maxWidthClass}`}>{children}</div>
     </div>
   );
 }
@@ -29,7 +29,7 @@ interface AuthCardProps {
 export function AuthCard({ children, className = "" }: AuthCardProps) {
   return (
     <div
-      className={`w-full bg-surface border border-[var(--border-hairline)] shadow-[var(--shadow-sm)] rounded-[var(--radius-card)] p-8 space-y-6 ${className}`}
+      className={`w-full bg-surface border border-[var(--border-hairline)] shadow-[var(--shadow-sm)] rounded-[var(--radius-card)] p-5 sm:p-8 space-y-6 ${className}`}
     >
       {children}
     </div>

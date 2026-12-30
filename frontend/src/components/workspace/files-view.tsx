@@ -229,10 +229,14 @@ export function FilesView({
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
-          <FolderOpen className="h-5 w-5 text-primary shrink-0" aria-hidden="true" />
+          <FolderOpen className="h-5 w-5 text-primary shrink-0 max-sm:hidden" aria-hidden="true" />
           <div className="min-w-0">
-            <h1 className="font-display text-lg font-semibold text-text">Files</h1>
-            <p className="text-[12.5px] text-muted">Files and links from all your servers.</p>
+            <h1 className="font-display text-lg max-sm:text-base max-sm:leading-snug font-semibold text-text">
+              Files
+            </h1>
+            <p className="text-[12.5px] text-muted max-sm:hidden">
+              Files and links from all your servers.
+            </p>
           </div>
         </div>
         <Button size="sm" variant="outline" onClick={onBackToChannel} className="shrink-0">

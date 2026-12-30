@@ -147,7 +147,7 @@ export function EmojiPicker({ onSelect, onClose, align = "right" }: EmojiPickerP
           onClose();
         }
       }}
-      className={`w-72 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-surface shadow-lg p-2.5 z-30 ${
+      className={`w-72 max-sm:w-[336px] max-w-[calc(100vw-1rem)] rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-surface shadow-lg p-2.5 z-30 ${
         align === "right" ? "right-0" : "left-0"
       }`}
     >
@@ -167,7 +167,7 @@ export function EmojiPicker({ onSelect, onClose, align = "right" }: EmojiPickerP
                 setFocusedIndex(0);
                 gridRef.current?.scrollTo?.(0, 0);
               }}
-              className={`h-[26px] w-[26px] flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+              className={`h-[26px] w-[26px] max-sm:h-9 max-sm:w-[31px] flex items-center justify-center rounded-md text-sm cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                 isActive ? "bg-[var(--bg-active)]" : "hover:bg-[var(--bg-hover)]"
               }`}
             >
@@ -194,7 +194,7 @@ export function EmojiPicker({ onSelect, onClose, align = "right" }: EmojiPickerP
         role="grid"
         aria-label="Emoji options"
         onKeyDown={handleGridKeyDown}
-        className="grid grid-cols-8 gap-1 max-h-44 overflow-y-auto"
+        className="grid grid-cols-8 gap-1 max-h-44 max-sm:max-h-56 overflow-y-auto"
       >
         {visibleEmojis.length === 0 ? (
           <p className="col-span-8 text-center text-xs text-[var(--text-muted)] py-3">
@@ -209,7 +209,7 @@ export function EmojiPicker({ onSelect, onClose, align = "right" }: EmojiPickerP
               aria-label={`Emoji ${item.name} ${item.emoji}`}
               title={item.name}
               onClick={() => onSelect(item.emoji)}
-              className={`h-7 w-7 flex items-center justify-center rounded-md text-base hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+              className={`h-7 w-7 max-sm:h-9 max-sm:w-full max-sm:text-xl flex items-center justify-center rounded-md text-base hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                 idx === focusedIndex ? "bg-[var(--bg-hover)]" : ""
               }`}
             >

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArchiveRestore,
+  Bell,
   Bookmark,
   Check,
   Clock,
@@ -33,7 +34,7 @@ import { useHiddenMessagesStore } from "../../stores/hidden-messages";
 import { FileDropOverlay } from "../ui/file-drop-overlay";
 import { useFileDropZone } from "../../lib/file-drop";
 import type { MessageComposerHandle } from "../messages/message-composer";
-import { getAvatarTone } from "../../lib/avatar-colors";
+// Only for the members badge: import { getAvatarTone } from "../../lib/avatar-colors";
 // import { PinnedMeetingDrawer } from "./pinned-meeting-drawer";
 import { MeetingBanner } from "../../features/meetings/MeetingBanner";
 import { MeetingChannelHeader } from "../../features/meetings/MeetingChannelHeader";
@@ -107,7 +108,7 @@ import {
 } from "../../stores/realtime";
 import { useUiStore } from "../../stores/ui";
 import { MessageList } from "../messages/message-list";
-import { AvatarContent } from "../ui/avatar-content";
+// Only for the members badge: import { AvatarContent } from "../ui/avatar-content";
 import { useDismiss } from "../../hooks/useDismiss";
 import { AccountMenu } from "./account-menu";
 import { MessageComposer } from "../messages/message-composer";
@@ -124,6 +125,7 @@ interface ChannelAreaProps {
   onToggleMobileSidebar?: () => void;
 }
 
+/* Only for the members badge:
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
   if (parts.length >= 2) {
@@ -131,6 +133,7 @@ function getInitials(name: string): string {
   }
   return name.trim().slice(0, 2).toUpperCase() || "U";
 }
+*/
 
 const MAX_QUOTE_LENGTH = 300;
 
@@ -196,6 +199,7 @@ export function ChannelArea({
   const [deleteConfirmName, setDeleteConfirmName] = useState("");
   const [permissionsModalOpen, setPermissionsModalOpen] = useState(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const settingsMenuRef = useDismiss<HTMLDivElement>(settingsMenuOpen, () =>
     setSettingsMenuOpen(false),
   );
@@ -816,7 +820,7 @@ export function ChannelArea({
       showToast(err instanceof Error ? err.message : "Could not open direct message", "error");
     }
   };
-  const memberCount = membersQuery.data?.length ?? 0;
+  // Only for the members badge: const memberCount = membersQuery.data?.length ?? 0;
 
   const meetingMembers = useMemo(
     () =>
@@ -923,8 +927,8 @@ export function ChannelArea({
       ) : (
         <>
           {/* Channel Header (56px sticky bar) */}
-          <header className="group/header @container min-h-[68px] border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-1.5 shrink-0 sticky top-0 z-20">
-            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 @max-[560px]:basis-full">
+          <header className="group/header @container min-h-[56px] sm:min-h-[68px] border-b border-[var(--border-hairline)] flex sm:flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-1.5 shrink-0 sticky top-0 z-20">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 sm:@max-[560px]:basis-full">
               {onToggleMobileSidebar && (
                 <button
                   type="button"
@@ -1085,13 +1089,13 @@ export function ChannelArea({
                 )}
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 @max-[420px]:gap-1 @max-[420px]:[&_button]:px-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 @max-[420px]:gap-1 @max-[420px]:[&_button]:px-2 max-sm:[&_button:not([role^=menuitem])]:h-9 max-sm:[&_button:not([role^=menuitem])]:min-w-9">
                 <Button
                   variant={pinsOpen ? "primary" : "outline"}
                   size="sm"
                   data-testid="channel-pins-button"
                   onClick={togglePins}
-                  className="gap-1.5 text-xs"
+                  className="gap-1.5 text-xs max-sm:hidden"
                   aria-label={pinsOpen ? "Close pinned messages" : "Pinned messages"}
                   title="Pinned messages"
                   aria-pressed={pinsOpen}
@@ -1128,7 +1132,7 @@ export function ChannelArea({
                     size="sm"
                     data-testid="channel-catch-me-up-button"
                     onClick={() => setCatchMeUpOpen(true)}
-                    className="gap-1.5 text-xs"
+                    className="gap-1.5 text-xs max-sm:hidden"
                     aria-label="Catch me up"
                     title="Catch me up: summarize channel activity"
                   >
@@ -1136,25 +1140,30 @@ export function ChannelArea({
                   </Button>
                 )}
 
-                <ChannelNotificationPopover workspaceId={workspaceId} channelId={channel.id} />
+                <ChannelNotificationPopover
+                  workspaceId={workspaceId}
+                  channelId={channel.id}
+                  open={notificationsOpen}
+                  onOpenChange={setNotificationsOpen}
+                />
 
                 <Button
                   variant={searchOpen ? "primary" : "outline"}
                   size="sm"
                   data-testid="open-search-button"
                   onClick={() => setSearchOpen(true)}
-                  className="gap-1.5 text-xs rounded-full"
+                  className="gap-1.5 text-xs rounded-full max-sm:hidden"
                   aria-label="Search messages (Cmd+Shift+F)"
                   title="Search messages (⌘⇧F)"
                 >
                   <Search className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
 
-                {/* Only shows who is here; the members list opens from the menu next to it */}
+                {/* Members badge, hidden on request (the members list is in the menu next to it):
                 <span
                   role="img"
                   aria-label={`${memberCount} ${memberCount === 1 ? "member" : "members"}`}
-                  className="inline-flex items-center gap-1.5 h-8 pl-1.5 pr-3 rounded-full border text-xs font-semibold bg-primary text-primary-foreground border-primary cursor-default select-none"
+                  className="hidden sm:inline-flex items-center gap-1.5 h-8 pl-1.5 pr-3 rounded-full border text-xs font-semibold bg-primary text-primary-foreground border-primary cursor-default select-none"
                 >
                   {membersQuery.data && membersQuery.data.length > 0 ? (
                     <span className="flex items-center -space-x-1.5">
@@ -1172,6 +1181,7 @@ export function ChannelArea({
                   )}
                   <span className="text-[12px] tabular-nums">{memberCount}</span>
                 </span>
+                */}
 
                 <div ref={settingsMenuRef} className="relative">
                   <button
@@ -1181,7 +1191,7 @@ export function ChannelArea({
                     aria-expanded={settingsMenuOpen}
                     aria-haspopup="menu"
                     onClick={() => setSettingsMenuOpen((open) => !open)}
-                    className="h-8 w-8 rounded-[var(--radius-row)] text-muted hover:text-text hover:bg-[var(--bg-hover)] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="h-8 w-8 max-sm:w-12 rounded-[var(--radius-row)] max-sm:rounded-full border border-transparent max-sm:aria-expanded:border-primary text-muted hover:text-text hover:bg-[var(--bg-hover)] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <MoreHorizontal className="h-4 w-4" />
                   </button>
@@ -1189,8 +1199,74 @@ export function ChannelArea({
                     <div
                       role="menu"
                       aria-label="Channel settings menu"
-                      className="absolute right-0 top-full mt-1.5 w-52 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-surface shadow-[var(--shadow-lg)] p-1.5 z-40 text-[12.5px]"
+                      className="glass-popover absolute right-0 top-full mt-1.5 w-52 max-sm:w-60 max-sm:max-h-[70dvh] overflow-y-auto rounded-[var(--radius-card)] max-sm:rounded-[22px] p-1.5 max-sm:p-2 z-40 text-[12.5px] max-sm:text-[15px] max-sm:[&_[role=menuitem]]:gap-4 max-sm:[&_[role=menuitem]>span]:gap-4 max-sm:[&_[role=menuitem]]:px-4 max-sm:[&_svg]:h-5 max-sm:[&_svg]:w-5"
                     >
+                      {/* The header has no room for these buttons on phones */}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSettingsMenuOpen(false);
+                          togglePins();
+                        }}
+                        className="sm:hidden w-full flex items-center gap-2 text-left px-3 py-1.5 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text cursor-pointer"
+                      >
+                        <Pin className="h-3.5 w-3.5 text-primary" />
+                        <span>Pin{pinnedCount > 0 ? ` (${pinnedCount})` : ""}</span>
+                      </button>
+                      {!isDm && (
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setSettingsMenuOpen(false);
+                              toggleCanvas();
+                            }}
+                            className="@min-[760px]:hidden w-full flex items-center gap-2 text-left px-3 py-1.5 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text cursor-pointer"
+                          >
+                            <NotebookPen className="h-3.5 w-3.5 text-primary" />
+                            <span>Canvas</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setSettingsMenuOpen(false);
+                              setCatchMeUpOpen(true);
+                            }}
+                            className="sm:hidden w-full flex items-center gap-2 text-left px-3 py-1.5 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text cursor-pointer"
+                          >
+                            <Sparkles className="h-3.5 w-3.5 text-primary" />
+                            <span>Catch me up</span>
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSettingsMenuOpen(false);
+                          setNotificationsOpen(true);
+                        }}
+                        className="sm:hidden w-full flex items-center gap-2 text-left px-3 py-1.5 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text cursor-pointer"
+                      >
+                        <Bell className="h-3.5 w-3.5 text-primary" />
+                        <span>Notifications</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSettingsMenuOpen(false);
+                          setSearchOpen(true);
+                        }}
+                        className="sm:hidden w-full flex items-center gap-2 text-left px-3 py-1.5 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text cursor-pointer"
+                      >
+                        <Search className="h-3.5 w-3.5 text-primary" />
+                        <span>Search</span>
+                      </button>
+                      <div className="sm:hidden h-px my-1 bg-[var(--border-hairline)]" />
                       <button
                         type="button"
                         role="menuitem"

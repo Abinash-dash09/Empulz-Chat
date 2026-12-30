@@ -192,6 +192,28 @@ describe("Phase 10.3 Channel Categories, Announcement & Slow Mode UI Tests", () 
     appQueryClient.clear();
   });
 
+  it("switches to another workspace from the workspace menu", () => {
+    const onSwitch = vi.fn();
+    const base = { slug: "s", role: "member" as const, createdAt: "" };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={{ ...base, id: "ws-1", name: "Acme" }}
+            otherWorkspaces={[{ ...base, id: "ws-2", name: "Test only" }]}
+            onSwitchWorkspace={onSwitch}
+            categories={[]}
+            channels={[]}
+            isLoading={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Workspace menu for Acme" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Switch to Test only" }));
+    expect(onSwitch).toHaveBeenCalledWith("ws-2");
+  });
+
   it("does not let members move channels", () => {
     renderSidebar("member");
     expect(linkNames()).toEqual(["welcome", "general", "brand-new"]);

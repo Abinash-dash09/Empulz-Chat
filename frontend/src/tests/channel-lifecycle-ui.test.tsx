@@ -135,6 +135,18 @@ describe("Channel Lifecycle UI Tests (Phase 2.2)", () => {
     expect(await screen.findByRole("menuitem", { name: "Edit Topic" })).toBeInTheDocument();
   });
 
+  it("offers the header buttons in the settings menu too, for phones", async () => {
+    renderChannelArea(makeChannel({ isMember: true }), USER_MEMBER.id, "member");
+    fireEvent.click(await screen.findByTestId("channel-settings-menu-button"));
+    for (const name of [/^pin/i, "Canvas", "Catch me up", "Search"]) {
+      expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("menuitem", { name: "Notifications" }));
+    expect(
+      screen.getByRole("menu", { name: "Channel notification preferences" }),
+    ).toBeInTheDocument();
+  });
+
   it("hides Edit Topic option in settings menu for non-member non-manager", async () => {
     const channel = makeChannel({ isMember: false });
     renderChannelArea(channel, USER_MEMBER.id, "member");

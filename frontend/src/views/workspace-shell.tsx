@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
-import { AtSign, Hash, Inbox, Loader2, Menu, RefreshCw, Search, WifiOff, X } from "lucide-react";
+import { AtSign, Hash, Inbox, Loader2, Menu, RefreshCw, WifiOff, X } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { WorkspaceSkeleton } from "../components/workspace/workspace-skeleton";
 import { WorkspaceRail } from "../components/workspace/workspace-rail";
@@ -527,60 +527,21 @@ export function WorkspaceShell() {
         </div>
       )}
 
-      {/* Phone (<640px) Compact Workspace & Navigation Bar */}
-      <div className="sm:hidden flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-rail)] text-[var(--text-primary)] shrink-0">
-        <button
-          type="button"
-          data-testid="mobile-sidebar-toggle"
-          aria-label={mobileSidebarOpen ? "Close navigation menu" : "Open navigation menu"}
-          aria-expanded={mobileSidebarOpen}
-          onClick={() => setMobileSidebarOpen((v) => !v)}
-          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-[var(--radius-row)] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
-        >
-          <Menu className="h-5 w-5" aria-hidden="true" />
-        </button>
-
-        <div
-          aria-label="Mobile workspace switcher"
-          className="flex items-center gap-1.5 overflow-x-auto min-w-0 flex-1 py-0.5"
-        >
-          {workspaces.map((ws) => {
-            const isActive = ws.id === workspaceId;
-            return (
-              <button
-                key={ws.id}
-                type="button"
-                onClick={() => {
-                  if (ws.id !== workspaceId) {
-                    clearWorkspaceCache(workspaceId);
-                  }
-                  setLastWorkspaceId(ws.id);
-                  setMobileSidebarOpen(false);
-                  navigate(`/w/${ws.id}`);
-                }}
-                aria-current={isActive ? "page" : undefined}
-                className={`px-2.5 min-h-[36px] rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
-                  isActive
-                    ? "bg-primary text-primary-foreground shadow-xs"
-                    : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {ws.name}
-              </button>
-            );
-          })}
+      {/* On phones the header of each view opens the sidebar. Without a channel there is no header. */}
+      {mainNavFilter === "channel" && (channelsQuery.isError || !activeChannel) && (
+        <div className="sm:hidden flex items-center px-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-rail)] text-[var(--text-primary)] shrink-0">
+          <button
+            type="button"
+            data-testid="mobile-sidebar-toggle"
+            aria-label={mobileSidebarOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileSidebarOpen}
+            onClick={() => setMobileSidebarOpen((v) => !v)}
+            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-[var(--radius-row)] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+          >
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
         </div>
-
-        <button
-          type="button"
-          data-testid="quick-switcher-trigger"
-          aria-label="Quick switcher"
-          onClick={() => setQuickSwitcherOpen(true)}
-          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-[var(--radius-row)] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
-        >
-          <Search className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
+      )}
 
       <div className="flex flex-1 overflow-hidden min-h-0 relative sm:gap-2.5 sm:p-2.5">
         {/* Zone 1: Workspace Rail (64px on tablet & laptop) */}
@@ -624,6 +585,13 @@ export function WorkspaceShell() {
             activeChannelId={channelId}
             isLoading={channelsQuery.isLoading}
             onCloseMobile={() => setMobileSidebarOpen(false)}
+            otherWorkspaces={workspaces.filter((ws) => ws.id !== workspaceId)}
+            onSwitchWorkspace={(id) => {
+              clearWorkspaceCache(workspaceId);
+              setLastWorkspaceId(id);
+              setMobileSidebarOpen(false);
+              navigate(`/w/${id}`);
+            }}
           />
         </div>
 
@@ -674,12 +642,12 @@ export function WorkspaceShell() {
                     >
                       <Menu className="h-5 w-5" aria-hidden="true" />
                     </button>
-                    <Inbox className="h-5 w-5 text-primary shrink-0" />
+                    <Inbox className="h-5 w-5 text-primary shrink-0 max-sm:hidden" />
                     <div>
-                      <h1 className="font-display text-lg font-semibold text-text">
+                      <h1 className="font-display text-lg max-sm:text-base max-sm:leading-snug font-semibold text-text">
                         Aggregated Unreads Stream
                       </h1>
-                      <p className="text-[12.5px] text-muted">
+                      <p className="text-[12.5px] text-muted max-sm:hidden">
                         Channels and direct messages with unread activity in {activeWorkspace.name}.
                       </p>
                     </div>
@@ -799,12 +767,12 @@ export function WorkspaceShell() {
                     >
                       <Menu className="h-5 w-5" aria-hidden="true" />
                     </button>
-                    <AtSign className="h-5 w-5 text-warning shrink-0" />
+                    <AtSign className="h-5 w-5 text-warning shrink-0 max-sm:hidden" />
                     <div>
-                      <h1 className="font-display text-lg font-semibold text-text">
+                      <h1 className="font-display text-lg max-sm:text-base max-sm:leading-snug font-semibold text-text">
                         Mentions &amp; Reactions Activity
                       </h1>
-                      <p className="text-[12.5px] text-muted">
+                      <p className="text-[12.5px] text-muted max-sm:hidden">
                         @mentions, broadcasts, and reactions on your messages across{" "}
                         {activeWorkspace.name}.
                       </p>

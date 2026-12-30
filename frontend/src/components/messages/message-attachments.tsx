@@ -634,7 +634,7 @@ export function MessageAttachments({
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`Download ${att.fileName}`}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0"
+                    className="tap-target inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0"
                   >
                     <Download className="h-3.5 w-3.5" />
                   </a>

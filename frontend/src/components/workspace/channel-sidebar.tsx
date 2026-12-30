@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowLeftRight,
   AtSign,
   BellOff,
   Bookmark,
@@ -123,6 +124,9 @@ interface ChannelSidebarProps {
   activeChannelId?: string;
   isLoading: boolean;
   onCloseMobile?: () => void;
+  /** On phones, where the workspace rail is hidden, the workspace menu switches between these */
+  otherWorkspaces?: WorkspaceDto[];
+  onSwitchWorkspace?: (workspaceId: string) => void;
 }
 
 export function ChannelSidebar({
@@ -132,6 +136,8 @@ export function ChannelSidebar({
   activeChannelId,
   isLoading,
   onCloseMobile,
+  otherWorkspaces = [],
+  onSwitchWorkspace,
 }: ChannelSidebarProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -292,6 +298,19 @@ export function ChannelSidebar({
     }
   };
 
+  /** Shows a view in the main area, or the channel again when it is already open. */
+  const openView = (view: "unreads" | "mentions" | "meetings" | "files") => {
+    setMainNavFilter(mainNavFilter === view ? "channel" : view);
+    onCloseMobile?.();
+  };
+
+  /** On phones and tablets the sidebar covers the channel it opens. */
+  const openChannel = (id: string) => {
+    setMainNavFilter("channel");
+    onCloseMobile?.();
+    void navigate(`/w/${workspace.id}/c/${id}`);
+  };
+
   const handleLogout = async () => {
     setWorkspaceDropdownOpen(false);
     await signOut();
@@ -327,8 +346,7 @@ export function ChannelSidebar({
       setChanType("public");
       setCreateCategoryId(null);
       setCreateOpen(false);
-      setMainNavFilter("channel");
-      navigate(`/w/${workspace.id}/c/${created.id}`);
+      openChannel(created.id);
     } catch (err) {
       if (err instanceof ApiError && err.statusCode === 409) {
         setChanError("A channel with this name already exists");
@@ -360,8 +378,7 @@ export function ChannelSidebar({
     try {
       const dm = await createOrGetDm(workspace.id, userId);
       await queryClient.invalidateQueries({ queryKey: workspaceKeys.channels(workspace.id) });
-      setMainNavFilter("channel");
-      navigate(`/w/${workspace.id}/c/${dm.id}`);
+      openChannel(dm.id);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not start direct message", "error");
     } finally {
@@ -381,7 +398,7 @@ export function ChannelSidebar({
     const isMuted = Boolean(dm && mutedChannelIds[dm.id]);
     const mentionCount = dm?.mentionCount ?? 0;
     const isOnline = Boolean(!isGroupDm && presenceMap?.[userId]);
-    const className = `w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] border border-transparent text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+    const className = `w-full flex items-center justify-between gap-2 px-2.5 py-1.5 pointer-coarse:py-2.5 rounded-[var(--radius-row)] border border-transparent text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
       isActive
         ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
         : isMuted
@@ -493,7 +510,7 @@ export function ChannelSidebar({
           onClick={() => setGroupDmOpen(true)}
           aria-label="New group message"
           title="New group message"
-          className="p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-80 group-hover/members:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+          className="tap-target p-1 rounded hover:bg-[var(--bg-hover)] text-muted hover:text-text opacity-80 group-hover/members:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
@@ -638,6 +655,29 @@ export function ChannelSidebar({
             aria-label="Workspace actions"
             className="absolute top-[54px] left-2.5 right-2.5 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-surface shadow-[var(--shadow-lg)] p-1.5 z-40 space-y-0.5 text-[12.5px]"
           >
+            {otherWorkspaces.length > 0 && (
+              <div
+                role="group"
+                aria-label="Switch workspace"
+                className="sm:hidden border-b border-[var(--border-hairline)] pb-1 mb-1"
+              >
+                {otherWorkspaces.map((ws) => (
+                  <button
+                    key={ws.id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setWorkspaceDropdownOpen(false);
+                      onSwitchWorkspace?.(ws.id);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text text-left cursor-pointer"
+                  >
+                    <ArrowLeftRight className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span className="truncate">Switch to {ws.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               type="button"
               role="menuitem"
@@ -752,7 +792,7 @@ export function ChannelSidebar({
             label="Unreads"
             name={totalUnreadCount > 0 ? `Unreads, ${totalUnreadCount} new` : "Unreads"}
             isActive={mainNavFilter === "unreads"}
-            onClick={() => setMainNavFilter(mainNavFilter === "unreads" ? "channel" : "unreads")}
+            onClick={() => openView("unreads")}
             count={totalUnreadCount}
           />
           <QuickTile
@@ -764,7 +804,7 @@ export function ChannelSidebar({
                 : "Mentions & reactions"
             }
             isActive={mainNavFilter === "mentions"}
-            onClick={() => setMainNavFilter(mainNavFilter === "mentions" ? "channel" : "mentions")}
+            onClick={() => openView("mentions")}
             count={totalMentionCount}
           />
           <QuickTile
@@ -772,25 +812,25 @@ export function ChannelSidebar({
             label="Saved"
             name="Saved items"
             isActive={savedItemsOpen}
-            onClick={toggleSavedItems}
+            onClick={() => {
+              toggleSavedItems();
+              onCloseMobile?.();
+            }}
           />
           <QuickTile
             icon={Video}
             label="Meet"
             name={meetingState ? `Meetings, 1 ${meetingState}` : "Meetings"}
             isActive={mainNavFilter === "meetings"}
-            onClick={() => setMainNavFilter(mainNavFilter === "meetings" ? "channel" : "meetings")}
+            onClick={() => openView("meetings")}
             hasDot={meetingState !== null}
           />
         </div>
         <button
           type="button"
-          onClick={() => {
-            setMainNavFilter(mainNavFilter === "files" ? "channel" : "files");
-            onCloseMobile?.();
-          }}
+          onClick={() => openView("files")}
           aria-pressed={mainNavFilter === "files"}
-          className={`w-full flex sm:hidden items-center px-2.5 py-1.5 rounded-[var(--radius-row)] text-[13.5px] border border-transparent transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+          className={`w-full flex sm:hidden items-center px-2.5 py-1.5 pointer-coarse:py-2.5 rounded-[var(--radius-row)] text-[13.5px] border border-transparent transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
             mainNavFilter === "files"
               ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
               : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-text"
@@ -820,7 +860,7 @@ export function ChannelSidebar({
                     draggable={false}
                     onClick={() => setMainNavFilter("channel")}
                     aria-current={isActive ? "page" : undefined}
-                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 pointer-coarse:py-2.5 rounded-[var(--radius-row)] border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                       isActive
                         ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
                         : isMuted
@@ -956,7 +996,7 @@ export function ChannelSidebar({
                                     }}
                                     aria-label={`Delete section ${group.name}`}
                                     title={`Delete section ${group.name}`}
-                                    className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-danger opacity-80 group-hover/category:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+                                    className="tap-target p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-danger opacity-80 group-hover/category:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
@@ -969,7 +1009,7 @@ export function ChannelSidebar({
                                 }}
                                 aria-label={createLabel}
                                 title={createLabel}
-                                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-80 group-hover/category:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+                                className="tap-target p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] opacity-80 group-hover/category:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
                               >
                                 <Plus className="h-3.5 w-3.5" />
                               </button>
@@ -995,7 +1035,7 @@ export function ChannelSidebar({
                                   <button
                                     type="button"
                                     onClick={() => setArchivedOpen(true)}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[var(--radius-row)] text-[13px] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 pointer-coarse:py-2.5 rounded-[var(--radius-row)] text-[13px] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
                                   >
                                     <span>Archived channels</span>
                                   </button>
@@ -1179,8 +1219,7 @@ export function ChannelSidebar({
                   variant="outline"
                   onClick={() => {
                     setArchivedOpen(false);
-                    setMainNavFilter("channel");
-                    navigate(`/w/${workspace.id}/c/${ch.id}`);
+                    openChannel(ch.id);
                   }}
                 >
                   Open
@@ -1197,10 +1236,7 @@ export function ChannelSidebar({
         workspaceId={workspace.id}
         members={membersQuery.data ?? []}
         currentUserId={currentUser?.id ?? ""}
-        onCreated={(channelId) => {
-          setMainNavFilter("channel");
-          void navigate(`/w/${workspace.id}/c/${channelId}`);
-        }}
+        onCreated={openChannel}
       />
 
       {/* On phones the workspace rail, which has these buttons, is hidden */}
