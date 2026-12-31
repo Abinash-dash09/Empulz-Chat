@@ -20,6 +20,7 @@ import { openApiDoc } from "../openapi.js";
 import type { AppDependencies } from "../app.js";
 import { consumeWsTicket, type ValkeyTicketClient } from "../auth/ws-ticket.js";
 import { canAccessChannel, type WorkspaceRole } from "../authz/index.js";
+import { createOriginChecker } from "../security/origin.js";
 import { withTenantContext } from "../security/rls-context.js";
 import {
   CTRL_MEMBERSHIP_CHANNEL,
@@ -243,6 +244,7 @@ export const wsRoutes: FastifyPluginAsync<{
   const { db, valkey, config } = deps;
   const pool = db as unknown as Pool;
   const getNow = injectedNow ?? (() => Date.now());
+  const isOriginAllowed = createOriginChecker(config);
 
   fastify.get(
     "/ws",
@@ -256,7 +258,8 @@ export const wsRoutes: FastifyPluginAsync<{
       }),
       websocket: true,
       preValidation: async (request, reply) => {
-        if (request.headers.origin !== config.WEB_ORIGIN) {
+        const origin = request.headers.origin;
+        if (!origin || !isOriginAllowed(origin)) {
           return reply.status(403).send({
             error: {
               code: "FORBIDDEN",
