@@ -11,6 +11,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import {
+  isInlineSafeMimeType,
   isPlayableAudioMimeType,
   isPlayableVideoMimeType,
   isPreviewImageMimeType,
@@ -45,6 +46,11 @@ export function formatAttachmentSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** "report.pdf" -> "PDF", null when the name has no extension. */
+function attachmentFormat(fileName: string): string | null {
+  return /\.([a-z0-9]{1,8})$/i.exec(fileName)?.[1]?.toUpperCase() ?? null;
 }
 
 export interface ImagePreview {
@@ -606,11 +612,13 @@ export function MessageAttachments({
             }
             const safeUrl = sanitizeAttachmentUrl(att.url);
             const FileIcon = att.mimeType === "application/zip" ? FileArchive : FileText;
+            // The server sends every other type as a download, a browser cannot show it
+            const opensInTab = isInlineSafeMimeType(att.mimeType);
             return (
               <div
                 key={att.id}
                 data-testid="attachment-file-card"
-                className="flex items-center gap-3 h-[58px] w-[260px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 text-xs max-w-full"
+                className="relative flex items-center gap-3 h-[58px] w-[260px] rounded-lg border border-[var(--border-hairline)] hover:border-primary/50 bg-[var(--bg-elevated)] px-3.5 text-xs max-w-full transition-colors"
               >
                 <div className="p-2 rounded-lg bg-[var(--accent-primary-soft)] border border-primary/25 text-primary shrink-0">
                   <FileIcon className="h-4 w-4" />
@@ -620,10 +628,25 @@ export function MessageAttachments({
                     title={att.fileName}
                     className="font-medium text-[var(--text-primary)] truncate"
                   >
-                    {att.fileName}
+                    {safeUrl ? (
+                      <a
+                        href={safeUrl}
+                        download={opensInTab ? undefined : att.fileName}
+                        onClick={opensInTab ? undefined : () => rememberDownload(workspaceId, att)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-focus-ring"
+                      >
+                        {att.fileName}
+                      </a>
+                    ) : (
+                      att.fileName
+                    )}
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)]">
-                    {formatAttachmentSize(att.fileSize)}
+                    {[formatAttachmentSize(att.fileSize), attachmentFormat(att.fileName)]
+                      .filter(Boolean)
+                      .join(" • ")}
                   </div>
                 </div>
                 {safeUrl && (
@@ -634,7 +657,7 @@ export function MessageAttachments({
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`Download ${att.fileName}`}
-                    className="tap-target inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0"
+                    className="tap-target relative z-[1] inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0"
                   >
                     <Download className="h-3.5 w-3.5" />
                   </a>

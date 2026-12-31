@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { SharedItemType } from "../lib/messages-api";
 
 export interface ToastMessage {
   id: number;
@@ -33,6 +34,8 @@ export interface UiState {
   searchOpen: boolean;
   quickSwitcherOpen: boolean;
   mainNavFilter: MainNavFilter;
+  /** The open tab of the Files page */
+  filesType: SharedItemType;
   mutedChannelIds: Record<string, boolean>;
   highlightedMessageId: string | null;
   toast: ToastMessage | null;
@@ -60,6 +63,7 @@ export interface UiState {
   setQuickSwitcherOpen: (open: boolean) => void;
   toggleQuickSwitcher: () => void;
   setMainNavFilter: (filter: MainNavFilter) => void;
+  openFiles: (type: SharedItemType) => void;
   setChannelMuted: (channelId: string, muted: boolean) => void;
   triggerJumpHighlight: (messageId: string | null) => void;
   showToast: (
@@ -88,6 +92,7 @@ export const useUiStore = create<UiState>((set) => ({
   searchOpen: false,
   quickSwitcherOpen: false,
   mainNavFilter: "channel",
+  filesType: "all",
   mutedChannelIds: {},
   highlightedMessageId: null,
   toast: null,
@@ -190,8 +195,10 @@ export const useUiStore = create<UiState>((set) => ({
   setMainNavFilter: (filter) =>
     set((s) => ({
       mainNavFilter: filter,
+      filesType: "all",
       savedItemsOpen: filter === "channel" ? s.savedItemsOpen : false,
     })),
+  openFiles: (type) => set({ mainNavFilter: "files", filesType: type, savedItemsOpen: false }),
   setChannelMuted: (channelId, muted) =>
     set((s) => ({
       mutedChannelIds: { ...s.mutedChannelIds, [channelId]: muted },

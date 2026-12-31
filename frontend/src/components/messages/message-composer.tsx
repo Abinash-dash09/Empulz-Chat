@@ -30,7 +30,6 @@ import {
   BarChart3,
   Check,
   ChevronDown,
-  Clock,
   FileText,
   Hash,
   Link2,
@@ -62,7 +61,8 @@ import type { GifItemDto } from "../../lib/gif-api";
 import { joinTextAndGif } from "../../lib/gif-message";
 import { LinkForm } from "./link-form";
 import { GifPickerPopover } from "./gif-picker-popover";
-import { getInitials } from "./message-list";
+import { getInitials, LONG_PRESS_MS } from "./message-list";
+import { ScheduleDialog } from "./schedule-dialog";
 import { AvatarContent } from "../ui/avatar-content";
 import { parseMarkdownToTipTapContent, serializeTipTapToMarkdown } from "../../lib/tiptap-markdown";
 
@@ -488,11 +488,10 @@ export function MessageComposer({
   const [pollMultiple, setPollMultiple] = useState(false);
   const [pollAnonymous, setPollAnonymous] = useState(false);
   const [pollSubmitting, setPollSubmitting] = useState(false);
-  const [scheduleMenuOpen, setScheduleMenuOpen] = useState(false);
-  const scheduleButtonRef = useRef<HTMLButtonElement | null>(null);
-  const schedulePopoverRef = useRef<HTMLDivElement | null>(null);
-  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
-  const [scheduleDateTime, setScheduleDateTime] = useState("");
+  const sendHoldTimerRef = useRef<number | undefined>(undefined);
+  /** Lifting the finger after a hold also clicks the button, which must not send */
+  const wasSendHeldRef = useRef(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleSubmitting, setScheduleSubmitting] = useState(false);
   const [body, setBody] = useState(initialBody);
   const [cursorPos, setCursorPos] = useState(initialBody.length);
@@ -591,31 +590,6 @@ export function MessageComposer({
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [privacyPopoverOpen]);
-  useEffect(() => {
-    if (!scheduleMenuOpen) return;
-    const handleMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (
-        schedulePopoverRef.current?.contains(target) ||
-        scheduleButtonRef.current?.contains(target)
-      ) {
-        return;
-      }
-      setScheduleMenuOpen(false);
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setScheduleMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleMouseDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleMouseDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [scheduleMenuOpen]);
   const [slashCommands, setSlashCommands] = useState<SlashCommandItemDto[]>(BUILTIN_SLASH_DEFAULTS);
   const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
   const [slashLookupDismissed, setSlashLookupDismissed] = useState(false);
@@ -1800,6 +1774,44 @@ export function MessageComposer({
     setPopupStyleMenuOpen(false);
   };
 
+  // Only text can be scheduled, not files
+  const canSchedule = Boolean(onScheduleMessage && canSend && messageText);
+
+  const closeSchedule = () => {
+    wasSendHeldRef.current = false;
+    setScheduleOpen(false);
+  };
+
+  const endSendHold = () => window.clearTimeout(sendHoldTimerRef.current);
+
+  const startSendHold = () => {
+    endSendHold();
+    wasSendHeldRef.current = false;
+    if (!canSchedule) return;
+    sendHoldTimerRef.current = window.setTimeout(() => {
+      wasSendHeldRef.current = true;
+      setScheduleOpen(true);
+      navigator.vibrate?.(30);
+    }, LONG_PRESS_MS);
+  };
+
+  const scheduleMessage = async (date: Date) => {
+    if (!onScheduleMessage || !messageText) return;
+    setScheduleSubmitting(true);
+    try {
+      await onScheduleMessage(messageText, date.toISOString());
+      setSelectedGif(null);
+      editor?.commands.clearContent(true);
+      closeSchedule();
+    } catch (err) {
+      useUiStore
+        .getState()
+        .showToast(err instanceof Error ? err.message : "Failed to schedule message", "error");
+    } finally {
+      setScheduleSubmitting(false);
+    }
+  };
+
   const activeHeadingLevel: 0 | 1 | 2 | 3 = editor?.isActive("heading", { level: 1 })
     ? 1
     : editor?.isActive("heading", { level: 2 })
@@ -2008,7 +2020,7 @@ export function MessageComposer({
         )}
 
         {emojiPickerOpen && (
-          <div className="absolute bottom-full right-0 sm:right-4 mb-2 z-30">
+          <div className="absolute bottom-full right-4 mb-2 z-30 max-sm:right-auto max-sm:left-1/2 max-sm:w-max max-sm:-translate-x-1/2">
             <EmojiPicker onSelect={insertEmojiAtCursor} onClose={() => setEmojiPickerOpen(false)} />
           </div>
         )}
@@ -2076,32 +2088,6 @@ export function MessageComposer({
                 ))}
               </div>
             </div>
-          </div>
-        )}
-
-        {scheduleMenuOpen && onScheduleMessage && (
-          <div
-            ref={schedulePopoverRef}
-            className="absolute bottom-full right-2 sm:right-4 mb-2 z-30 w-44 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-surface p-1 shadow-lg"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setScheduleMenuOpen(false);
-                const defaultTime = new Date(Date.now() + 15 * 60 * 1000);
-                const localIso = new Date(
-                  defaultTime.getTime() - defaultTime.getTimezoneOffset() * 60000,
-                )
-                  .toISOString()
-                  .slice(0, 16);
-                setScheduleDateTime(localIso);
-                setScheduleModalOpen(true);
-              }}
-              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            >
-              <Clock className="h-3.5 w-3.5 text-primary" />
-              <span>Schedule message</span>
-            </button>
           </div>
         )}
 
@@ -2412,220 +2398,222 @@ export function MessageComposer({
             </div>
           )}
 
-          <EditorContent editor={editor} />
+          <div className="flex flex-col">
+            <EditorContent editor={editor} />
 
-          {/* Collapsible Formatting Toolbar (toggled by Aa) */}
-          {formattingToolbarOpen && (
-            <div
-              role="toolbar"
-              aria-label="Formatting toolbar"
-              className="flex flex-wrap items-center justify-between gap-2 pt-1.5 mt-1.5 border-t border-[var(--border-hairline)]"
-            >
-              <div className="flex items-center gap-0.5 max-sm:w-full max-sm:[&>:not(.w-px)]:flex-1 max-sm:[&_button]:h-9 max-sm:[&>*]:min-w-0 max-sm:[&>button]:px-0 max-sm:[&>div>button]:w-full">
-                <button
-                  type="button"
-                  aria-label="Bold"
-                  title="Bold"
-                  aria-pressed={Boolean(editor?.isActive("bold"))}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => editor?.chain().focus().toggleBold().run()}
-                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-bold flex items-center justify-center transition-colors cursor-pointer ${
-                    editor?.isActive("bold")
-                      ? "bg-[var(--accent-primary-soft)] text-primary"
-                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  B
-                </button>
-                <button
-                  type="button"
-                  aria-label="Italic"
-                  title="Italic"
-                  aria-pressed={Boolean(editor?.isActive("italic"))}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => editor?.chain().focus().toggleItalic().run()}
-                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
-                    editor?.isActive("italic")
-                      ? "bg-[var(--accent-primary-soft)] text-primary"
-                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  <span className="italic">I</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Underline"
-                  title="Underline"
-                  aria-pressed={Boolean(editor?.isActive("underline"))}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => editor?.chain().focus().toggleUnderline().run()}
-                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
-                    editor?.isActive("underline")
-                      ? "bg-[var(--accent-primary-soft)] text-primary"
-                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  <span className="underline">U</span>
-                </button>
-                <div className="relative" ref={styleMenuRef}>
+            {/* Collapsible Formatting Toolbar (toggled by Aa), above the text on phones */}
+            {formattingToolbarOpen && (
+              <div
+                role="toolbar"
+                aria-label="Formatting toolbar"
+                className="flex flex-wrap items-center justify-between gap-2 border-[var(--border-hairline)] max-sm:order-first max-sm:mb-1.5 max-sm:border-b max-sm:pb-1.5 sm:mt-1.5 sm:border-t sm:pt-1.5"
+              >
+                <div className="flex items-center gap-0.5 max-sm:w-full max-sm:[&>:not(.w-px)]:flex-1 max-sm:[&_button]:h-9 max-sm:[&>*]:min-w-0 max-sm:[&>button]:px-0 max-sm:[&>div>button]:w-full">
                   <button
                     type="button"
-                    aria-label="Text style"
-                    title="Text style / size"
-                    aria-expanded={textStyleMenuOpen}
-                    aria-pressed={activeHeadingLevel !== 0}
+                    aria-label="Bold"
+                    title="Bold"
+                    aria-pressed={Boolean(editor?.isActive("bold"))}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => setTextStyleMenuOpen((o) => !o)}
-                    className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
-                      activeHeadingLevel !== 0 || textStyleMenuOpen
+                    onClick={() => editor?.chain().focus().toggleBold().run()}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-bold flex items-center justify-center transition-colors cursor-pointer ${
+                      editor?.isActive("bold")
                         ? "bg-[var(--accent-primary-soft)] text-primary"
                         : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
                     }`}
                   >
-                    Aa
+                    B
                   </button>
-                  {textStyleMenuOpen && (
-                    <div
+                  <button
+                    type="button"
+                    aria-label="Italic"
+                    title="Italic"
+                    aria-pressed={Boolean(editor?.isActive("italic"))}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => editor?.chain().focus().toggleItalic().run()}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                      editor?.isActive("italic")
+                        ? "bg-[var(--accent-primary-soft)] text-primary"
+                        : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <span className="italic">I</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Underline"
+                    title="Underline"
+                    aria-pressed={Boolean(editor?.isActive("underline"))}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => editor?.chain().focus().toggleUnderline().run()}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                      editor?.isActive("underline")
+                        ? "bg-[var(--accent-primary-soft)] text-primary"
+                        : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <span className="underline">U</span>
+                  </button>
+                  <div className="relative" ref={styleMenuRef}>
+                    <button
+                      type="button"
+                      aria-label="Text style"
+                      title="Text style / size"
+                      aria-expanded={textStyleMenuOpen}
+                      aria-pressed={activeHeadingLevel !== 0}
                       onMouseDown={(e) => e.preventDefault()}
-                      className="absolute bottom-full left-0 mb-1.5 w-36 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-xl p-1 z-40"
+                      onClick={() => setTextStyleMenuOpen((o) => !o)}
+                      className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                        activeHeadingLevel !== 0 || textStyleMenuOpen
+                          ? "bg-[var(--accent-primary-soft)] text-primary"
+                          : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                      }`}
                     >
-                      {(
-                        [
-                          { level: 0, label: "Normal text" },
-                          { level: 1, label: "Large (H1)" },
-                          { level: 2, label: "Medium (H2)" },
-                          { level: 3, label: "Small (H3)" },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.level}
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => applyHeadingStyle(opt.level)}
-                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
-                            activeHeadingLevel === opt.level
-                              ? "bg-[var(--accent-primary-soft)] text-primary font-semibold"
-                              : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                      Aa
+                    </button>
+                    {textStyleMenuOpen && (
+                      <div
+                        onMouseDown={(e) => e.preventDefault()}
+                        className="absolute bottom-full left-0 mb-1.5 w-36 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-xl p-1 z-40"
+                      >
+                        {(
+                          [
+                            { level: 0, label: "Normal text" },
+                            { level: 1, label: "Large (H1)" },
+                            { level: 2, label: "Medium (H2)" },
+                            { level: 3, label: "Small (H3)" },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.level}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => applyHeadingStyle(opt.level)}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                              activeHeadingLevel === opt.level
+                                ? "bg-[var(--accent-primary-soft)] text-primary font-semibold"
+                                : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="w-px h-4 bg-[var(--border-hairline)] mx-1" />
+                  <button
+                    type="button"
+                    aria-label="Strikethrough"
+                    title="Strikethrough"
+                    aria-pressed={Boolean(editor?.isActive("strike"))}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => editor?.chain().focus().toggleStrike().run()}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                      editor?.isActive("strike")
+                        ? "bg-[var(--accent-primary-soft)] text-primary"
+                        : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <span className="line-through">S</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Inline code"
+                    title="Inline code"
+                    aria-pressed={Boolean(editor?.isActive("code"))}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => editor?.chain().focus().toggleCode().run()}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                      editor?.isActive("code")
+                        ? "bg-[var(--accent-primary-soft)] text-primary"
+                        : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    &lt;/&gt;
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Code block"
+                    title="Code block"
+                    aria-pressed={Boolean(editor?.isActive("codeBlock"))}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => toggleCodeBlockSmart(editor)}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      editor?.isActive("codeBlock")
+                        ? "bg-[var(--accent-primary-soft)] text-primary"
+                        : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <SquareCode className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Bulleted list"
+                    title="Bulleted list"
+                    aria-pressed={Boolean(editor?.isActive("bulletList"))}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => toggleListSmart(editor)}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                      editor?.isActive("bulletList")
+                        ? "bg-[var(--accent-primary-soft)] text-primary"
+                        : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <List className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Numbered list"
+                    title="Numbered list"
+                    aria-pressed={Boolean(editor?.isActive("orderedList"))}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => toggleListSmart(editor, "orderedList")}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      editor?.isActive("orderedList")
+                        ? "bg-[var(--accent-primary-soft)] text-primary"
+                        : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <ListOrdered className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Link"
+                    title="Link"
+                    aria-pressed={Boolean(editor?.isActive("link"))}
+                    data-link-toggle
+                    aria-expanded={linkForm !== null}
+                    // Code shows an address as it is typed
+                    disabled={Boolean(editor?.isActive("codeBlock"))}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={openLinkForm}
+                    className={`h-7 min-w-7 px-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      editor?.isActive("link") || linkForm
+                        ? "bg-[var(--accent-primary-soft)] text-primary"
+                        : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-                <div className="w-px h-4 bg-[var(--border-hairline)] mx-1" />
-                <button
-                  type="button"
-                  aria-label="Strikethrough"
-                  title="Strikethrough"
-                  aria-pressed={Boolean(editor?.isActive("strike"))}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => editor?.chain().focus().toggleStrike().run()}
-                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
-                    editor?.isActive("strike")
-                      ? "bg-[var(--accent-primary-soft)] text-primary"
-                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  <span className="line-through">S</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Inline code"
-                  title="Inline code"
-                  aria-pressed={Boolean(editor?.isActive("code"))}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => editor?.chain().focus().toggleCode().run()}
-                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center transition-colors cursor-pointer ${
-                    editor?.isActive("code")
-                      ? "bg-[var(--accent-primary-soft)] text-primary"
-                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  &lt;/&gt;
-                </button>
-                <button
-                  type="button"
-                  aria-label="Code block"
-                  title="Code block"
-                  aria-pressed={Boolean(editor?.isActive("codeBlock"))}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => toggleCodeBlockSmart(editor)}
-                  className={`h-7 min-w-7 px-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                    editor?.isActive("codeBlock")
-                      ? "bg-[var(--accent-primary-soft)] text-primary"
-                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  <SquareCode className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Bulleted list"
-                  title="Bulleted list"
-                  aria-pressed={Boolean(editor?.isActive("bulletList"))}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => toggleListSmart(editor)}
-                  className={`h-7 min-w-7 px-1.5 rounded-lg text-[12.5px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                    editor?.isActive("bulletList")
-                      ? "bg-[var(--accent-primary-soft)] text-primary"
-                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  <List className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Numbered list"
-                  title="Numbered list"
-                  aria-pressed={Boolean(editor?.isActive("orderedList"))}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => toggleListSmart(editor, "orderedList")}
-                  className={`h-7 min-w-7 px-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                    editor?.isActive("orderedList")
-                      ? "bg-[var(--accent-primary-soft)] text-primary"
-                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  <ListOrdered className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Link"
-                  title="Link"
-                  aria-pressed={Boolean(editor?.isActive("link"))}
-                  data-link-toggle
-                  aria-expanded={linkForm !== null}
-                  // Code shows an address as it is typed
-                  disabled={Boolean(editor?.isActive("codeBlock"))}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={openLinkForm}
-                  className={`h-7 min-w-7 px-1.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                    editor?.isActive("link") || linkForm
-                      ? "bg-[var(--accent-primary-soft)] text-primary"
-                      : "text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  <Link2 className="h-3.5 w-3.5" />
-                </button>
+                {(isOneTimeView || ephemeralTtlSeconds) && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--status-warning-soft)] text-warning text-[11px] font-medium">
+                    <Lock className="w-3 h-3" />
+                    {isOneTimeView
+                      ? "One-Time Secret"
+                      : ephemeralTtlSeconds === 3600
+                        ? "1h TTL"
+                        : ephemeralTtlSeconds === 86400
+                          ? "24h TTL"
+                          : ephemeralTtlSeconds === 604800
+                            ? "7d TTL"
+                            : "Ephemeral"}
+                  </span>
+                )}
               </div>
-              {(isOneTimeView || ephemeralTtlSeconds) && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--status-warning-soft)] text-warning text-[11px] font-medium">
-                  <Lock className="w-3 h-3" />
-                  {isOneTimeView
-                    ? "One-Time Secret"
-                    : ephemeralTtlSeconds === 3600
-                      ? "1h TTL"
-                      : ephemeralTtlSeconds === 86400
-                        ? "24h TTL"
-                        : ephemeralTtlSeconds === 604800
-                          ? "7d TTL"
-                          : "Ephemeral"}
-                </span>
-              )}
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Composer Bottom Action Toolbar */}
           {pollOpen && onCreatePoll && (
@@ -2957,10 +2945,21 @@ export function MessageComposer({
                   <button
                     type="button"
                     aria-label="Send message"
-                    title="Send message"
+                    title={onScheduleMessage ? "Send message, hold to schedule" : "Send message"}
                     disabled={!canSend}
-                    onClick={handleSubmit}
-                    className="h-8 w-8 rounded-full bg-primary text-primary-foreground shadow-sm flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
+                    onPointerDown={(e) => e.button === 0 && startSendHold()}
+                    onPointerUp={endSendHold}
+                    onPointerLeave={endSendHold}
+                    onPointerCancel={endSendHold}
+                    onContextMenu={(e) => onScheduleMessage && e.preventDefault()}
+                    onClick={() => {
+                      if (wasSendHeldRef.current) {
+                        wasSendHeldRef.current = false;
+                        return;
+                      }
+                      handleSubmit();
+                    }}
+                    className="h-8 w-8 select-none [-webkit-touch-callout:none] rounded-full bg-primary text-primary-foreground shadow-sm flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0"
                   >
                     {hasUploadingAttachment ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -2970,18 +2969,12 @@ export function MessageComposer({
                   </button>
                   {onScheduleMessage && (
                     <button
-                      ref={scheduleButtonRef}
                       type="button"
-                      aria-label="Send options"
-                      aria-expanded={scheduleMenuOpen}
+                      aria-label="Schedule message"
                       title="Schedule message"
-                      disabled={!canSend}
-                      onClick={() => setScheduleMenuOpen((o) => !o)}
-                      className={`w-7 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 ${
-                        scheduleMenuOpen
-                          ? "bg-subtle text-text"
-                          : "bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-text"
-                      }`}
+                      disabled={!canSchedule}
+                      onClick={() => setScheduleOpen(true)}
+                      className="max-sm:hidden w-7 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring shrink-0 bg-transparent hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-text"
                     >
                       <ChevronDown className="h-3.5 w-3.5" />
                     </button>
@@ -2990,77 +2983,15 @@ export function MessageComposer({
               )}
             </div>
           </div>
-
-          {scheduleModalOpen && onScheduleMessage && (
-            <div className="mt-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                  <Clock className="h-3.5 w-3.5 text-primary" />
-                  Schedule message
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setScheduleModalOpen(false)}
-                  className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <input
-                type="datetime-local"
-                aria-label="Schedule date and time"
-                value={scheduleDateTime}
-                onChange={(e) => setScheduleDateTime(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-              />
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setScheduleModalOpen(false)}
-                  className="h-7 text-xs"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={scheduleSubmitting || !scheduleDateTime || !messageText}
-                  onClick={async () => {
-                    if (!scheduleDateTime || !messageText) return;
-                    const parsed = new Date(scheduleDateTime);
-                    if (Number.isNaN(parsed.getTime())) {
-                      useUiStore
-                        .getState()
-                        .showToast("Please choose a valid date and time", "error");
-                      return;
-                    }
-                    setScheduleSubmitting(true);
-                    try {
-                      await onScheduleMessage(messageText, parsed.toISOString());
-                      setSelectedGif(null);
-                      editor?.commands.clearContent(true);
-                      setScheduleModalOpen(false);
-                    } catch (err) {
-                      useUiStore
-                        .getState()
-                        .showToast(
-                          err instanceof Error ? err.message : "Failed to schedule message",
-                          "error",
-                        );
-                    } finally {
-                      setScheduleSubmitting(false);
-                    }
-                  }}
-                  className="h-7 text-xs"
-                >
-                  Schedule
-                </Button>
-              </div>
-            </div>
-          )}
         </div>
+
+        {scheduleOpen && (
+          <ScheduleDialog
+            isSubmitting={scheduleSubmitting}
+            onSchedule={(date) => void scheduleMessage(date)}
+            onClose={closeSchedule}
+          />
+        )}
 
         {/* Below-Card Character Count & Shift+Enter Hint */}
         {mode === "create" && (

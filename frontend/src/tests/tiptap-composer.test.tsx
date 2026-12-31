@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MessageComposer } from "../components/messages/message-composer";
 import type { WorkspaceMemberDto } from "../lib/workspace-api";
@@ -224,7 +224,7 @@ describe("TipTap MessageComposer", () => {
     ).toBeNull();
   });
 
-  it("f) opens Schedule popover on click and closes on Escape and outside click", async () => {
+  it("f) opens the schedule screen from the arrow and closes it on Escape", async () => {
     render(
       <MessageComposer
         workspaceId="ws-1"
@@ -243,23 +243,68 @@ describe("TipTap MessageComposer", () => {
     const textbox = screen.getByRole("textbox", { name: "Message #general" });
     fireEvent.input(textbox, { target: { textContent: "Hello later" } });
 
-    const scheduleBtn = await screen.findByRole("button", { name: "Send options" });
+    const scheduleBtn = screen.getByRole("button", { name: "Schedule message" });
     await waitFor(() => expect(scheduleBtn).not.toBeDisabled());
-    expect(scheduleBtn).toHaveAttribute("aria-expanded", "false");
-
     fireEvent.click(scheduleBtn);
-    expect(scheduleBtn).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("button", { name: "Schedule message" })).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Schedule message" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(scheduleBtn).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("button", { name: "Schedule message" })).toBeNull();
+  it("f2) schedules from a hold on Send, which does not send, and refuses a time that has passed", async () => {
+    const onSend = vi.fn();
+    const onSchedule = vi.fn(async (_body: string, _scheduledFor: string) => {});
+    render(
+      <MessageComposer
+        workspaceId="ws-1"
+        channelName="general"
+        isArchived={false}
+        isMember={true}
+        isJoining={false}
+        members={members}
+        typingNames={[]}
+        onJoinChannel={async () => {}}
+        onSendMessage={onSend}
+        onScheduleMessage={onSchedule}
+      />,
+    );
+    const textbox = screen.getByRole("textbox", { name: "Message #general" });
+    fireEvent.input(textbox, { target: { textContent: "Hello later" } });
+    const send = screen.getByRole("button", { name: "Send message" });
+    await waitFor(() => expect(send).not.toBeDisabled());
 
-    fireEvent.click(scheduleBtn);
-    expect(screen.getByRole("button", { name: "Schedule message" })).toBeInTheDocument();
-    fireEvent.mouseDown(document.body);
-    expect(scheduleBtn).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("button", { name: "Schedule message" })).toBeNull();
+    fireEvent.pointerDown(send, { button: 0 });
+    await screen.findByRole("dialog", { name: "Schedule message" });
+    fireEvent.pointerUp(send);
+    fireEvent.click(send);
+    expect(onSend).not.toHaveBeenCalled();
+
+    // Midnight at the start of today
+    // By text: options on the back of a wheel are hidden, which ones depends on the time of day
+    const pick = (wheel: string, option: string) =>
+      fireEvent.click(within(screen.getByRole("listbox", { name: wheel })).getByText(option));
+    pick("Day", "Today");
+    pick("Hour", "12");
+    pick("Minute", "00");
+    pick("AM or PM", "AM");
+    fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("That time has passed");
+    expect(onSchedule).not.toHaveBeenCalled();
+
+    // The next day at 5:30 PM
+    const dayWheel = screen.getByRole("listbox", { name: "Day" });
+    fireEvent.click(within(dayWheel).getAllByRole("option", { hidden: true })[1]!);
+    pick("Hour", "5");
+    pick("Minute", "30");
+    pick("AM or PM", "PM");
+    fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
+    const expected = new Date();
+    expected.setDate(expected.getDate() + 1);
+    expected.setHours(17, 30, 0, 0);
+    await waitFor(() =>
+      expect(onSchedule).toHaveBeenCalledWith("Hello later", expected.toISOString()),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("g) toggles Aa formatting toolbar and renders Bold, Italic, Underline, and Aa text style", () => {

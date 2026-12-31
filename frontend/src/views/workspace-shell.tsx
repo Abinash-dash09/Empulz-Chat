@@ -584,6 +584,7 @@ export function WorkspaceShell() {
             channels={channels}
             activeChannelId={channelId}
             isLoading={channelsQuery.isLoading}
+            isMobileOpen={mobileSidebarOpen}
             onCloseMobile={() => setMobileSidebarOpen(false)}
             otherWorkspaces={workspaces.filter((ws) => ws.id !== workspaceId)}
             onSwitchWorkspace={(id) => {
@@ -692,7 +693,12 @@ export function WorkspaceShell() {
                       return (
                         <div
                           key={item.channelId}
-                          className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-hairline)] flex items-center justify-between gap-3"
+                          onClick={() => {
+                            triggerJumpHighlight(item.latestMessageId);
+                            setMainNavFilter("channel");
+                            navigate(`/w/${workspaceId}/c/${item.channelId}`);
+                          }}
+                          className="p-4 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] flex items-center justify-between gap-3 cursor-pointer transition-colors"
                         >
                           <div className="min-w-0 space-y-1">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -723,14 +729,8 @@ export function WorkspaceShell() {
                               <span>{item.latestExcerpt || "Sent an attachment"}</span>
                             </div>
                           </div>
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            onClick={() => {
-                              setMainNavFilter("channel");
-                              navigate(`/w/${workspaceId}/c/${item.channelId}`);
-                            }}
-                          >
+                          {/* Its click bubbles to the card, the button keeps this reachable by keyboard */}
+                          <Button size="sm" variant="primary">
                             Open →
                           </Button>
                         </div>

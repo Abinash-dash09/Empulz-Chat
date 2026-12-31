@@ -225,9 +225,17 @@ describe("Unread views, divider, jump to first unread, and mark as unread UI", (
 
     const { unmount } = render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/w/ws-1/c/chan-inc"]}>
+        <MemoryRouter initialEntries={["/w/ws-1/c/chan-other"]}>
           <Routes>
-            <Route path="/w/:workspaceId/c/:channelId" element={<WorkspaceShell />} />
+            <Route
+              path="/w/:workspaceId/c/:channelId"
+              element={
+                <>
+                  <WorkspaceShell />
+                  <LocationProbe />
+                </>
+              }
+            />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -242,6 +250,13 @@ describe("Unread views, divider, jump to first unread, and mark as unread UI", (
       expect(screen.getByText("3 unread")).toBeInTheDocument();
     });
     expect(listUnreadsSpy).toHaveBeenCalledTimes(1);
+
+    // Clicking anywhere on the card, not only on Open, jumps to the message
+    fireEvent.click(screen.getByText("Database latency spike on EU-West"));
+    expect(useUiStore.getState().highlightedMessageId).toBe("msg-99");
+    await waitFor(() => {
+      expect(screen.getByTestId("location-probe")).toHaveTextContent("/w/ws-1/c/chan-inc");
+    });
 
     unmount();
     queryClient.clear();

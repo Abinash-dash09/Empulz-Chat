@@ -348,7 +348,7 @@ option {
   }
 }
 
-/* The message under the pointer, with an open menu, or tapped on a phone */
+/* The message under the pointer, with an open menu, or held on a phone */
 .message-row {
   --message-card: var(--glass-card);
 }
@@ -362,6 +362,20 @@ option {
   .message-row:hover .message-box {
     --glass-card: color-mix(in srgb, var(--accent-primary) 14%, var(--message-card));
     --glass-edge: color-mix(in srgb, var(--accent-primary) 75%, transparent);
+  }
+}
+
+/* On a phone a hold opens the message actions, not text selection or the preview of a link */
+@media (hover: none) {
+  .message-row {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .message-row :is(input, textarea, [contenteditable]) {
+    -webkit-user-select: text;
+    user-select: text;
   }
 }
 

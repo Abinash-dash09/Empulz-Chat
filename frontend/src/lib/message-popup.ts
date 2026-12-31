@@ -74,18 +74,23 @@ export async function playMentionInThreadSound(
   if (await isAllowedToNotify(workspaceId, channelId, true)) playNotificationSound(true);
 }
 
-/** Shows "<name>: <message>" with a sound, unless the user's settings for the channel say no. */
+/**
+ * Plays the sound and shows "<name>: <message>", unless the user's settings for the channel say no.
+ * A message the user is already looking at gets only the sound.
+ */
 export async function showIncomingMessagePopup(
   workspaceId: string,
   channelId: string,
   msg: MessageDto,
   currentUserId: string,
+  isLookingAtIt = false,
 ): Promise<void> {
   const isMentioned = Boolean(
     msg.mentions?.includes(currentUserId) || (msg.specialMentions?.length ?? 0) > 0,
   );
   if (!(await isAllowedToNotify(workspaceId, channelId, isMentioned))) return;
   playNotificationSound(isMentioned);
+  if (isLookingAtIt) return;
 
   const channel = queryClient
     .getQueryData<ChannelDto[]>(workspaceKeys.channels(workspaceId))

@@ -139,6 +139,21 @@ describe("New message popup", () => {
     expect(played).toEqual(["message", "mention", "mention"]);
   });
 
+  it("plays the sound without a popup for a message the user is looking at", async () => {
+    const play = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal(
+      "Audio",
+      class {
+        play = play;
+      },
+    );
+    queryClient.setQueryData(prefKey, { level: "all", mutedUntil: null });
+    await showIncomingMessagePopup("ws-1", "ch-1", message, "u-1", true);
+    vi.unstubAllGlobals();
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().messagePopups).toHaveLength(0);
+  });
+
   it("never reveals a one-time message", () => {
     expect(getMessagePreview({ ...message, isOneTimeView: true })).toBe("Sent a one-time message");
   });

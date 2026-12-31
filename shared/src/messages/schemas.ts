@@ -352,6 +352,9 @@ const PLAYABLE_VIDEO_MIME_SET = new Set<string>(PLAYABLE_VIDEO_MIME_TYPES);
 const PLAYABLE_AUDIO_MIME_SET = new Set<string>(PLAYABLE_AUDIO_MIME_TYPES);
 const INLINE_SAFE_MIME_SET = new Set<string>(INLINE_SAFE_MIME_TYPES);
 
+/** Extensions listed as "Docs" on the Files page. By name, since browsers often send no type for them. */
+export const DOCUMENT_EXTENSIONS = "pdf|docx?|xlsx?|pptx?|od[tsp]|rtf|txt|csv|md";
+
 export function normalizeAttachmentMimeType(rawMimeType: string | null | undefined): string {
   const base = (rawMimeType ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   if (!base || base.length > MAX_ATTACHMENT_MIME_LENGTH || !MIME_TYPE_REGEX.test(base)) {

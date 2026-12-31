@@ -290,4 +290,50 @@ describe("Media Processing & SSRF-Hardened Link Unfurler Integration Tests", () 
       "ATTACHMENT_INFECTED",
     );
   });
+
+  it("counts all listed files and splits them into media, docs and other", async () => {
+    const msgRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/channels/${channelId}/messages`,
+      headers: { authorization: `Bearer ${accessToken}`, origin },
+      payload: { body: "Files", clientMsgId: crypto.randomUUID() },
+    });
+    const messageId = msgRes.json<{ message: { id: string } }>().message.id;
+    const files = [
+      ["photo.png", "image/png", "ready"],
+      ["clip.mp4", "video/mp4", "ready"],
+      ["plan.pdf", "application/pdf", "ready"],
+      // Browsers without Office send no useful type
+      ["Report.DOCX", "application/octet-stream", "ready"],
+      ["backup.zip", "application/zip", "ready"],
+      ["unfinished.pdf", "application/pdf", "pending"],
+    ];
+    await withTenantContext(pool, { workspaceId, userId }, async (_tx, client) => {
+      for (const [fileName, mimeType, status] of files) {
+        await client.query(
+          `INSERT INTO attachments
+             (workspace_id, message_id, uploader_id, file_name, file_size, mime_type, storage_key, status)
+           VALUES ($1, $2, $3, $4, 10, $5, $6, $7)`,
+          [workspaceId, messageId, userId, fileName, mimeType, crypto.randomUUID(), status],
+        );
+      }
+    });
+
+    const get = (path: string) =>
+      app.inject({
+        method: "GET",
+        url: `/api/v1${path}`,
+        headers: { authorization: `Bearer ${accessToken}` },
+      });
+    const listNames = async (type: string) =>
+      (await get(`/files?type=${type}`))
+        .json<{ items: Array<{ file: { fileName: string } }> }>()
+        .items.map((item) => item.file.fileName)
+        .sort();
+
+    expect((await get("/files/count")).json()).toEqual({ count: 5 });
+    expect(await listNames("media")).toEqual(["clip.mp4", "photo.png"]);
+    expect(await listNames("docs")).toEqual(["Report.DOCX", "plan.pdf"]);
+    expect(await listNames("other")).toEqual(["backup.zip"]);
+  });
 });

@@ -33,7 +33,6 @@
   --glass-chip: rgba(255, 255, 255, 0.78);
   --glass-edge: rgba(255, 255, 255, 0.9);
   --glass-shadow: none;
-  --festive-line: #ff6a10;
   --festive-text: #b03e00;
   --app-base: #edd9db;
   --stage-tint: rgba(255, 244, 236, 0.58);
@@ -86,6 +85,19 @@
     linear-gradient(rgb(8 7 27 / 0.6), rgb(8 7 27 / 0.6)), url("../assets/newyear/chat-dark.webp");
 }
 
+/* Pages whose text lies on the picture itself: legal, status, invite, password reset, onboarding
+   and settings. The sheet is on body, so it also lies behind the page header and stays put while scrolling. */
+[data-skin="newyear"] body:has(.paper-canvas, .settings-cards, main.glass-panel)::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--stage-tint);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
 /* The chat sits on a tinted, softly blurred sheet, so it stands out from the picture. The blur is on
    ::before because on the panel itself it would trap the drawers, which are position: fixed. */
 [data-skin="newyear"] .chat-stage {
@@ -125,11 +137,6 @@
 }
 
 /* "Today" line between messages */
-[data-skin="newyear"] .chat-stage [role="separator"][aria-label^="Date"] > div {
-  background: var(--festive-line);
-  opacity: 0.7;
-}
-
 [data-skin="newyear"] .chat-stage [role="separator"][aria-label^="Date"] > span {
   color: var(--festive-text);
 }

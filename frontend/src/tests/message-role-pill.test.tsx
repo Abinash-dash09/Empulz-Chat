@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MessageList } from "../components/messages/message-list";
 import type { CachedMessage } from "../lib/message-cache";
@@ -126,19 +126,10 @@ describe("MessageList inline role pill", () => {
     expect(within(botMessage).queryByText("Moderator")).toBeNull();
   });
 
-  it("toggles message toolbar on tap for touch screens (hover: none)", () => {
-    const originalMatchMedia = window.matchMedia;
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: query === "(hover: none)",
-      media: query,
-      onchange: null,
-      addListener: noop,
-      removeListener: noop,
-      addEventListener: noop,
-      removeEventListener: noop,
-      dispatchEvent: () => false,
-    }));
-
+  it("shows the message actions after a hold on a touch screen, not after a tap or a scroll", () => {
+    vi.useFakeTimers();
+    const vibrate = vi.fn();
+    Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
     try {
       const { container } = render(
         <MessageList
@@ -163,27 +154,45 @@ describe("MessageList inline role pill", () => {
           onToggleReaction={noop}
         />,
       );
-
       const msgRow = container.querySelector('[data-message-id="msg-1"]') as HTMLElement;
       const toolbar = within(msgRow).getByRole("group", { name: "Message actions" });
+      const touch = { pointerType: "touch", isPrimary: true, clientX: 50, clientY: 50 };
+      const wait = () => act(() => void vi.advanceTimersByTime(600));
 
+      // Tap
+      fireEvent.pointerDown(msgRow, touch);
+      fireEvent.pointerUp(msgRow, touch);
+      fireEvent.click(msgRow);
+      wait();
       expect(toolbar).toHaveClass("opacity-0");
-      expect(toolbar).toHaveClass("pointer-events-none");
 
-      // Tap message row -> toolbar becomes visible and interactive
+      // Scroll
+      fireEvent.pointerDown(msgRow, touch);
+      fireEvent.pointerMove(msgRow, { ...touch, clientY: 90 });
+      wait();
+      expect(toolbar).toHaveClass("opacity-0");
+      expect(vibrate).not.toHaveBeenCalled();
+
+      // Hold; the click of the lifted finger must not close it again
+      fireEvent.pointerDown(msgRow, touch);
+      wait();
+      expect(vibrate).toHaveBeenCalledTimes(1);
+      fireEvent.pointerUp(msgRow, touch);
       fireEvent.click(msgRow);
       expect(toolbar).toHaveClass("opacity-100");
-      expect(toolbar).toHaveClass("pointer-events-auto");
+      fireEvent.pointerDown(within(toolbar).getByRole("button", { name: "More actions" }), touch);
       fireEvent.click(within(toolbar).getByRole("button", { name: "More actions" }));
       expect(screen.getByRole("menuitem", { name: "Message info" })).toBeInTheDocument();
       fireEvent.click(within(toolbar).getByRole("button", { name: "More actions" }));
 
-      // Tap again -> toolbar hides
+      // A tap anywhere in the chat closes it
+      fireEvent.pointerDown(msgRow, touch);
+      fireEvent.pointerUp(msgRow, touch);
       fireEvent.click(msgRow);
       expect(toolbar).toHaveClass("opacity-0");
-      expect(toolbar).toHaveClass("pointer-events-none");
     } finally {
-      window.matchMedia = originalMatchMedia;
+      vi.useRealTimers();
+      Reflect.deleteProperty(navigator, "vibrate");
     }
   });
 });

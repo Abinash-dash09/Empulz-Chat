@@ -802,11 +802,17 @@ export function handleRealtimeFrame(frame: RealtimeIncomingFrame): void {
           applyChannelUnreadUpdate(frame.workspaceId, frame.channelId, msg, currentUserId);
         }
 
-        // No popup for a message the user is already looking at in the focused window.
+        // In the focused window, at the newest message
         const isLookingAtIt =
           isViewingLiveBottom && (typeof document === "undefined" || document.hasFocus());
-        if (!isLookingAtIt && currentUserId) {
-          void showIncomingMessagePopup(frame.workspaceId, frame.channelId, msg, currentUserId);
+        if (currentUserId) {
+          void showIncomingMessagePopup(
+            frame.workspaceId,
+            frame.channelId,
+            msg,
+            currentUserId,
+            isLookingAtIt,
+          );
         }
       }
     }

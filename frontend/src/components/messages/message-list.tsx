@@ -5,6 +5,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { observeElementRect, useVirtualizer } from "@tanstack/react-virtual";
@@ -65,6 +66,8 @@ import { MessageComposer } from "./message-composer";
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 const FOOTER_HEIGHT = 48;
+/** Shorter than the wait of the phone's own hold menu, which starts at about 500 ms */
+export const LONG_PRESS_MS = 400;
 
 interface MessageListProps {
   workspaceId?: string;
@@ -141,11 +144,12 @@ function toCalendarDayKey(date: Date): string {
 }
 
 /** Heartbeat on both sides of the day between messages */
+/** Its ends touch the sides of the box 11.5px down, the middle of the 1px line beside it. */
 function PulseMark() {
   return (
     <svg
-      viewBox="0 0 40 40"
-      className="h-[22px] w-[22px] mx-1 shrink-0 text-primary"
+      viewBox="1 0.1 38 40"
+      className="h-[22px] w-[21px] shrink-0 overflow-visible text-primary"
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
@@ -411,6 +415,37 @@ export function MessageList({
     emoji: string;
   } | null>(null);
   const [touchToolbarMsgId, setTouchToolbarMsgId] = useState<string | null>(null);
+  /** The finger resting on a message, until it lifts or moves */
+  const pressRef = useRef<{ x: number; y: number; timer: number } | null>(null);
+  /** Lifting the finger after a hold also clicks what is under it */
+  const skipNextClickRef = useRef(false);
+
+  const cancelPress = () => {
+    if (pressRef.current) window.clearTimeout(pressRef.current.timer);
+    pressRef.current = null;
+  };
+
+  const startPress = (e: ReactPointerEvent<HTMLElement>, messageId: string) => {
+    cancelPress();
+    const target = e.target as HTMLElement;
+    if (
+      e.pointerType !== "touch" ||
+      !e.isPrimary ||
+      messageId === touchToolbarMsgId ||
+      // Menus open in a portal, so their touches arrive here too
+      !e.currentTarget.contains(target) ||
+      target.closest("input, textarea, video, audio")
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      skipNextClickRef.current = true;
+      setTouchToolbarMsgId(messageId);
+      // iPhones have no vibration for websites
+      navigator.vibrate?.(30);
+    }, LONG_PRESS_MS);
+    pressRef.current = { x: e.clientX, y: e.clientY, timer };
+  };
 
   const handleRevealSecret = async (messageId: string) => {
     if (!workspaceId || revealingSecretIds[messageId]) return;
@@ -887,6 +922,22 @@ export function MessageList({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
+        onPointerDownCapture={() => {
+          skipNextClickRef.current = false;
+        }}
+        onClickCapture={(e) => {
+          if (!skipNextClickRef.current) return;
+          skipNextClickRef.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          const target = e.target as HTMLElement;
+          if (!e.currentTarget.contains(target) || target.closest("a, button, input, textarea")) {
+            return;
+          }
+          setTouchToolbarMsgId(null);
+        }}
         className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 sm:px-4 py-3 space-y-1"
       >
         {hasMore && (
@@ -984,13 +1035,13 @@ export function MessageList({
                       aria-label={`Date ${dateLabel}`}
                       className="flex items-center my-5 select-none"
                     >
-                      <div className="flex-1 h-px bg-primary/60" />
+                      <div className="flex-1 h-px mt-px bg-linear-to-r from-transparent to-primary" />
                       <PulseMark />
-                      <span className="italic font-normal text-[15px] text-text mx-2">
+                      <span className="italic font-normal text-[15px] leading-[22px] text-text mx-2">
                         {dateLabel}
                       </span>
                       <PulseMark />
-                      <div className="flex-1 h-px bg-primary/60" />
+                      <div className="flex-1 h-px mt-px bg-linear-to-l from-transparent to-primary" />
                     </div>
                   )}
 
@@ -1021,21 +1072,18 @@ export function MessageList({
                   ) : (
                     <div
                       data-message-id={msg.id}
-                      onClick={(e) => {
-                        if (
-                          typeof window === "undefined" ||
-                          typeof window.matchMedia !== "function" ||
-                          !window.matchMedia("(hover: none)").matches
-                        ) {
-                          return;
+                      onPointerDown={showActions ? (e) => startPress(e, msg.id) : undefined}
+                      onPointerMove={(e) => {
+                        const press = pressRef.current;
+                        if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) {
+                          cancelPress();
                         }
-                        const target = e.target as HTMLElement | null;
-                        // Menus open in a portal, so their clicks arrive here too
-                        if (!target || !e.currentTarget.contains(target)) return;
-                        if (target.closest("a, button, input, textarea, video, audio, img")) {
-                          return;
-                        }
-                        setTouchToolbarMsgId((cur) => (cur === msg.id ? null : msg.id));
+                      }}
+                      onPointerUp={cancelPress}
+                      onPointerCancel={cancelPress}
+                      onContextMenu={(e) => {
+                        // The phone's own menu for links, pictures and text opens on a hold as well
+                        if (pressRef.current) e.preventDefault();
                       }}
                       data-grouped={grouped || undefined}
                       data-continues={continues || undefined}

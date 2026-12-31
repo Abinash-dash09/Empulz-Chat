@@ -3,8 +3,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CanvasTemplatesPanel } from "../components/workspace/canvas-templates-panel";
 import { FilesView } from "../components/workspace/files-view";
+import { MobileFilesCard } from "../components/workspace/mobile-files-card";
 import * as messagesApi from "../lib/messages-api";
 import { queryClient } from "../lib/query-client";
+import { useUiStore } from "../stores/ui";
 
 describe("Files page", () => {
   beforeEach(() => {
@@ -78,6 +80,29 @@ describe("Files page", () => {
     expect(screen.getByText("plan.pdf")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Photos" }));
     expect(screen.queryByText("plan.pdf")).not.toBeInTheDocument();
+  });
+});
+
+describe("Files card in the phone menu", () => {
+  it("counts files once the menu is open and opens the chosen group", async () => {
+    queryClient.clear();
+    const count = vi.spyOn(messagesApi, "countSharedFiles").mockResolvedValue(12);
+    const onOpen = vi.fn();
+    const card = (isVisible: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <MobileFilesCard isVisible={isVisible} onOpen={onOpen} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(card(false));
+    expect(count).not.toHaveBeenCalled();
+    rerender(card(true));
+    expect(await screen.findByText("12")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Other Files/ }));
+    expect(onOpen).toHaveBeenCalled();
+    expect(useUiStore.getState()).toMatchObject({ mainNavFilter: "files", filesType: "other" });
+    fireEvent.click(screen.getByRole("button", { name: "All files, 12 in total" }));
+    expect(useUiStore.getState().filesType).toBe("all");
   });
 });
 

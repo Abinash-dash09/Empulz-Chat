@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { DOCUMENT_EXTENSIONS } from "@empulz/shared";
 import {
   Download,
   FileArchive,
@@ -21,14 +22,17 @@ import {
   type SharedItemSort,
   type SharedItemType,
 } from "../../lib/messages-api";
+import { useUiStore } from "../../stores/ui";
 import { formatAttachmentSize, sanitizeAttachmentUrl } from "../messages/message-list";
 import { Button } from "../ui/button";
 
 const TABS: ReadonlyArray<{ value: SharedItemType; label: string; noun: string }> = [
   { value: "all", label: "All files", noun: "files" },
+  { value: "media", label: "Media", noun: "photos or videos" },
   { value: "photos", label: "Photos", noun: "photos" },
   { value: "videos", label: "Videos", noun: "videos" },
   { value: "docs", label: "Docs", noun: "docs" },
+  { value: "other", label: "Other", noun: "other files" },
   { value: "links", label: "Links", noun: "links" },
 ];
 
@@ -80,12 +84,23 @@ function formatDate(iso: string): string {
   });
 }
 
-function matchesType(mimeType: string, type: SharedItemType): boolean {
+const DOCUMENT_NAME = new RegExp(`\\.(${DOCUMENT_EXTENSIONS})$`, "i");
+
+/** The same groups as FILE_TYPE_SQL in the API. */
+function matchesType(
+  { mimeType, fileName }: Pick<SharedFileDto, "mimeType" | "fileName">,
+  type: SharedItemType,
+): boolean {
   const isPhoto = mimeType.startsWith("image/");
   const isVideo = mimeType.startsWith("video/");
+  const isMedia = isPhoto || isVideo;
+  const isDocument =
+    mimeType === "application/pdf" || mimeType === "text/plain" || DOCUMENT_NAME.test(fileName);
+  if (type === "media") return isMedia;
   if (type === "photos") return isPhoto;
   if (type === "videos") return isVideo;
-  if (type === "docs") return !isPhoto && !isVideo;
+  if (type === "docs") return !isMedia && isDocument;
+  if (type === "other") return !isMedia && !isDocument;
   return type === "all";
 }
 
@@ -95,7 +110,7 @@ function downloadCards(
   servers: FilesViewProps["servers"],
 ): Card[] {
   const cards = listDownloads()
-    .filter((d) => matchesType(d.mimeType, type))
+    .filter((d) => matchesType(d, type))
     .filter((d) => !filters.serverId || d.workspaceId === filters.serverId)
     .map((d) => ({
       id: d.id,
@@ -158,6 +173,89 @@ function Chips<T extends string>({
   );
 }
 
+/** The edge that leads arrives first and the other one springs after it, which stretches the pill. */
+const LEADING_EDGE = "260ms cubic-bezier(0.3, 1.3, 0.5, 1)";
+const TRAILING_EDGE = "560ms cubic-bezier(0.5, 0, 0.2, 1.25)";
+
+/** One scrolling row of file types with a pill that stretches from the old type to the new one. */
+function TypeTabs({
+  value,
+  onChange,
+}: {
+  value: SharedItemType;
+  onChange: (value: SharedItemType) => void;
+}) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const previousLeftRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    const row = rowRef.current;
+    const pill = pillRef.current;
+    const tab = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!scroller || !row || !pill || !tab) return;
+
+    const place = () => {
+      pill.style.left = `${tab.offsetLeft}px`;
+      pill.style.right = `${row.offsetWidth - tab.offsetLeft - tab.offsetWidth}px`;
+    };
+    const previousLeft = previousLeftRef.current;
+    const isFirst = previousLeft === null;
+    const goesRight = !isFirst && tab.offsetLeft > previousLeft;
+    pill.style.transition = isFirst
+      ? "none"
+      : `left ${goesRight ? TRAILING_EDGE : LEADING_EDGE}, right ${goesRight ? LEADING_EDGE : TRAILING_EDGE}`;
+    previousLeftRef.current = tab.offsetLeft;
+    place();
+    // Brings a type at the edge into view, together with its neighbour
+    scroller.scrollTo?.({
+      left: tab.offsetLeft + tab.offsetWidth / 2 - scroller.clientWidth / 2,
+      behavior: isFirst ? "instant" : "smooth",
+    });
+
+    // The labels get wider or narrower when the web font arrives
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    observer?.observe(row);
+    return () => observer?.disconnect();
+  }, [value]);
+
+  return (
+    <div
+      ref={scrollerRef}
+      // The faded edge shows that there is more to scroll to
+      className="-m-1 min-w-0 flex-1 overflow-x-auto overscroll-x-contain p-1 pr-6 [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      <div ref={rowRef} role="group" aria-label="File type" className="relative flex w-max gap-2">
+        <span
+          ref={pillRef}
+          aria-hidden="true"
+          className="pointer-events-none brand-fill absolute inset-y-0 rounded-full motion-reduce:transition-none!"
+        />
+        {TABS.map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            aria-pressed={value === tab.value}
+            onClick={() => onChange(tab.value)}
+            className="glass-chip group min-h-9 shrink-0 cursor-pointer rounded-full px-4 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            {/* Above the pill, which covers the background of the button */}
+            <span
+              className={`relative z-10 transition-colors duration-200 ${
+                value === tab.value ? "text-primary-foreground" : "group-hover:text-primary"
+              }`}
+            >
+              {tab.label}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function FilePreview({ file }: { file: SharedFileDto | null }) {
   const imageUrl = file?.mimeType.startsWith("image/")
     ? sanitizeAttachmentUrl(file.thumbnailUrl ?? file.url)
@@ -183,7 +281,8 @@ export function FilesView({
   onBackToChannel,
   onShowInChat,
 }: FilesViewProps) {
-  const [type, setType] = useState<SharedItemType>("all");
+  const type = useUiStore((s) => s.filesType);
+  const setType = useUiStore((s) => s.openFiles);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const isDownloads = filters.show === "downloaded";
@@ -244,34 +343,21 @@ export function FilesView({
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="File type" className="flex flex-wrap gap-2">
-          {TABS.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              aria-pressed={type === t.value}
-              onClick={() => setType(t.value)}
-              className={`min-h-9 cursor-pointer rounded-full px-4 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                type === t.value
-                  ? "bg-primary text-primary-foreground"
-                  : "glass-chip hover:text-primary"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+      <div className="flex shrink-0 items-center gap-3">
+        <TypeTabs value={type} onChange={setType} />
         <button
           type="button"
           aria-expanded={filtersOpen}
+          aria-label={activeFilters > 0 ? `Filters (${activeFilters})` : "Filters"}
           onClick={() => setFiltersOpen((v) => !v)}
-          className={`glass-chip inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-full px-4 text-[13px] font-semibold transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring sm:ml-auto ${
+          className={`glass-chip inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-full px-4 max-sm:gap-1 max-sm:px-3 text-[13px] font-semibold transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
             activeFilters > 0 || filtersOpen ? "text-primary" : ""
           }`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-          {activeFilters > 0 ? `Filters (${activeFilters})` : "Filters"}
+          {/* On a phone the icon and the number leave more room for the types */}
+          <span className="max-sm:hidden">Filters</span>
+          {activeFilters > 0 && <span className="tabular-nums">({activeFilters})</span>}
         </button>
       </div>
 

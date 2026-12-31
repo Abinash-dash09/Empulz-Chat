@@ -338,7 +338,7 @@ export async function listMessageReactors(
   return res.reactions;
 }
 
-export type SharedItemType = "all" | "photos" | "videos" | "docs" | "links";
+export type SharedItemType = "all" | "media" | "photos" | "videos" | "docs" | "other" | "links";
 export type SharedItemSort = "latest" | "oldest";
 
 export interface SharedFileDto {
@@ -381,6 +381,12 @@ export async function listSharedItems(options: {
   if (options.workspaceId) params.set("workspaceId", options.workspaceId);
   if (options.cursor) params.set("cursor", options.cursor);
   return apiClient(`/files?${params.toString()}`);
+}
+
+/** Total number of files in all servers of the user. */
+export async function countSharedFiles(): Promise<number> {
+  const res = await apiClient<{ count: number }>("/files/count");
+  return res.count;
 }
 
 export interface UnreadChannelItemDto {

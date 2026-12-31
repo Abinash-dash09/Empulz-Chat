@@ -56,6 +56,7 @@ import { useUiStore } from "../../stores/ui";
 import { useAuthStore } from "../../stores/auth";
 import { getUnreadCount, useRealtimeStore } from "../../stores/realtime";
 import { ChannelOrderList } from "./channel-order-list";
+import { MobileFilesCard } from "./mobile-files-card";
 import { PresenceDot } from "./presence-dot";
 import { QuickSwitcherModal } from "./quick-switcher-modal";
 import { AvatarContent } from "../ui/avatar-content";
@@ -123,6 +124,8 @@ interface ChannelSidebarProps {
   categories?: ChannelCategoryDto[];
   activeChannelId?: string;
   isLoading: boolean;
+  /** True while the menu is open on a phone or tablet */
+  isMobileOpen?: boolean;
   onCloseMobile?: () => void;
   /** On phones, where the workspace rail is hidden, the workspace menu switches between these */
   otherWorkspaces?: WorkspaceDto[];
@@ -135,6 +138,7 @@ export function ChannelSidebar({
   categories: categoriesProp,
   activeChannelId,
   isLoading,
+  isMobileOpen = false,
   onCloseMobile,
   otherWorkspaces = [],
   onSwitchWorkspace,
@@ -299,7 +303,7 @@ export function ChannelSidebar({
   };
 
   /** Shows a view in the main area, or the channel again when it is already open. */
-  const openView = (view: "unreads" | "mentions" | "meetings" | "files") => {
+  const openView = (view: "unreads" | "mentions" | "meetings") => {
     setMainNavFilter(mainNavFilter === view ? "channel" : view);
     onCloseMobile?.();
   };
@@ -826,18 +830,7 @@ export function ChannelSidebar({
             hasDot={meetingState !== null}
           />
         </div>
-        <button
-          type="button"
-          onClick={() => openView("files")}
-          aria-pressed={mainNavFilter === "files"}
-          className={`w-full flex sm:hidden items-center px-2.5 py-1.5 pointer-coarse:py-2.5 rounded-[var(--radius-row)] text-[13.5px] border border-transparent transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-            mainNavFilter === "files"
-              ? "glass-chip shadow-[var(--shadow-sm)] font-semibold"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-text"
-          }`}
-        >
-          Files
-        </button>
+        <MobileFilesCard isVisible={isMobileOpen} onOpen={() => onCloseMobile?.()} />
 
         {isLoading ? (
           <div role="status" aria-label="Loading channels" className="space-y-2 px-2 animate-pulse">

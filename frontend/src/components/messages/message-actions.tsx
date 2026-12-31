@@ -32,7 +32,7 @@ type OpenMenu = "emoji" | "delete" | "more" | "reminder";
 interface MessageActionsProps {
   isPinned: boolean;
   isSaved: boolean;
-  /** Keeps the bar visible without a mouse, after a tap on the message */
+  /** Keeps the bar visible without a mouse, after a hold on the message */
   forceVisible: boolean;
   onReact?: (emoji: string) => void;
   onReply?: () => void;
@@ -320,7 +320,7 @@ export function MessageActions(props: MessageActionsProps) {
 
   return (
     // Beside the box; in a narrow chat, where that has no room, on its top edge. Without a mouse it
-    // takes no space until the message is tapped, then it wraps below a wide box.
+    // takes no space until the message is held, then it wraps below a wide box.
     <div
       role="group"
       aria-label="Message actions"

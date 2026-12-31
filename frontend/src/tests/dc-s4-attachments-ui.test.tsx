@@ -267,9 +267,15 @@ describe("DC-S4b File & Image Attachments Web UI Tests", () => {
 
     const fileCard = screen.getByTestId("attachment-file-card");
     expect(fileCard).toHaveTextContent("specs.pdf");
+    expect(fileCard).toHaveTextContent(/B • PDF$/);
     const downloadLink = screen.getByRole("link", { name: "Download specs.pdf" });
     expect(downloadLink).toHaveAttribute("href", "/api/v1/storage/files/ws-1--2--specs.pdf");
     expect(downloadLink).toHaveAttribute("download", "specs.pdf");
+    // Clicking the card opens the PDF in a new tab instead of downloading it again
+    const openLink = screen.getByRole("link", { name: "specs.pdf" });
+    expect(openLink).toHaveAttribute("href", "/api/v1/storage/files/ws-1--2--specs.pdf");
+    expect(openLink).toHaveAttribute("target", "_blank");
+    expect(openLink).not.toHaveAttribute("download");
 
     // Clicking image opens lightbox modal
     fireEvent.click(imgEl);

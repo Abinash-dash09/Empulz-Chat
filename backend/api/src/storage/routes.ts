@@ -4,6 +4,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import type { Redis } from "ioredis";
 import {
+  DOCUMENT_EXTENSIONS,
   MAX_ATTACHMENT_SIZE_BYTES,
   type AttachmentDto,
   type WorkspaceRole,
@@ -53,7 +54,7 @@ function parseUuidParam(value: string | undefined): string | null {
 }
 
 const listFilesQuerySchema = z.object({
-  type: z.enum(["all", "photos", "videos", "docs", "links"]).default("all"),
+  type: z.enum(["all", "media", "photos", "videos", "docs", "other", "links"]).default("all"),
   sort: z.enum(["latest", "oldest"]).default("latest"),
   workspaceId: z.string().uuid().optional(),
   mine: z
@@ -92,11 +93,16 @@ function findLinks(body: string): string[] {
   return [...new Set(found.map((link) => link.replace(/[.,;:!?*]+$/, "")))];
 }
 
+const MEDIA_SQL = "(att.mime_type LIKE 'image/%' OR att.mime_type LIKE 'video/%')";
+const DOCUMENT_SQL = String.raw`(att.mime_type IN ('application/pdf', 'text/plain') OR att.file_name ~* '\.(${DOCUMENT_EXTENSIONS})$')`;
+
 const FILE_TYPE_SQL = {
   all: "TRUE",
+  media: MEDIA_SQL,
   photos: "att.mime_type LIKE 'image/%'",
   videos: "att.mime_type LIKE 'video/%'",
-  docs: "att.mime_type NOT LIKE 'image/%' AND att.mime_type NOT LIKE 'video/%'",
+  docs: `NOT ${MEDIA_SQL} AND ${DOCUMENT_SQL}`,
+  other: `NOT ${MEDIA_SQL} AND NOT ${DOCUMENT_SQL}`,
 };
 
 /** Parameters: workspace, user, only own ones, cursor, limit. */
@@ -134,6 +140,24 @@ function sharedItemsSql(type: ListFilesQuery["type"], sort: ListFilesQuery["sort
       }
     ORDER BY ${id} ${sort === "latest" ? "DESC" : "ASC"}
     LIMIT $5`;
+}
+
+/** Row security shows one workspace at a time, so callers ask each of these separately. */
+function listOwnWorkspaces(
+  pool: Pool,
+  userId: string,
+  workspaceId?: string,
+): Promise<Array<{ id: string; name: string }>> {
+  return withTenantContext(pool, { userId }, async (_tx, client) => {
+    const res = await client.query<{ id: string; name: string }>(
+      `SELECT w.id, w.name
+       FROM workspaces w
+       INNER JOIN workspace_members wm ON wm.workspace_id = w.id
+       WHERE wm.user_id = $1 AND ($2::uuid IS NULL OR w.id = $2)`,
+      [userId, workspaceId ?? null],
+    );
+    return res.rows;
+  });
 }
 
 function avatarStorageKey(userId: string): string {
@@ -287,18 +311,9 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
       const query = listFilesQuerySchema.parse(request.query ?? {});
       const { limit } = query;
 
-      const workspaces = await withTenantContext(pool, { userId }, async (_tx, client) => {
-        const res = await client.query<{ id: string; name: string }>(
-          `SELECT w.id, w.name
-           FROM workspaces w
-           INNER JOIN workspace_members wm ON wm.workspace_id = w.id
-           WHERE wm.user_id = $1 AND ($2::uuid IS NULL OR w.id = $2)`,
-          [userId, query.workspaceId ?? null],
-        );
-        return res.rows;
-      });
+      const workspaces = await listOwnWorkspaces(pool, userId, query.workspaceId);
 
-      // Row security shows one workspace at a time, so each is asked for a page and those are merged.
+      // Each workspace is asked for a page and those are merged.
       // Ids are UUIDv7: their order is the order in time, in every workspace.
       const rows: Array<SharedItemRow & { workspace: { id: string; name: string } }> = [];
       for (const workspace of workspaces) {
@@ -349,6 +364,39 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         })),
         nextCursor: rows.length > limit ? page[page.length - 1]!.id : null,
       });
+    },
+  );
+
+  // GET /files/count: how many files GET /files lists in total
+  fastify.get(
+    "/files/count",
+    {
+      ...openApiDoc({
+        tags: ["Attachments"],
+        summary: "Count files sent in joined channels of all own workspaces",
+        bearerAuth: true,
+        response: { 200: genericOkSchema },
+      }),
+      preHandler: [requireAuth],
+    },
+    async (request, reply) => {
+      const { userId } = request.principal!;
+      let count = 0;
+      for (const workspace of await listOwnWorkspaces(pool, userId)) {
+        count += await withTenantContext(
+          pool,
+          { workspaceId: workspace.id, userId },
+          async (_tx, client) => {
+            const res = await client.query<{ count: number }>(
+              `SELECT COUNT(*)::int AS count FROM (${sharedItemsSql("all", "latest")}) files`,
+              // No cursor and no limit
+              [workspace.id, userId, false, null, null],
+            );
+            return res.rows[0]?.count ?? 0;
+          },
+        );
+      }
+      return reply.status(200).send({ count });
     },
   );
 
