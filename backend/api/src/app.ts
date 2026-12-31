@@ -19,6 +19,7 @@ import {
   readyResponseSchema,
 } from "./openapi.js";
 import { authRoutes } from "./auth/routes.js";
+import { createOriginChecker } from "./security/origin.js";
 import { workspaceRoutes } from "./workspaces/routes.js";
 import { teamCodeRoutes } from "./workspaces/team-codes-routes.js";
 import { roleRoutes } from "./roles/routes.js";
@@ -365,29 +366,7 @@ export async function buildApp(
   // Parse cookies (used for rotating HttpOnly refresh tokens)
   await app.register(fastifyCookie);
 
-  const allowedOrigins = [
-    deps.config.WEB_ORIGIN,
-    ...(deps.config.CORS_ORIGIN
-      ? deps.config.CORS_ORIGIN.split(",")
-          .map((o) => o.trim())
-          .filter(Boolean)
-      : []),
-  ];
-
-  const isOriginAllowed = (origin: string): boolean => {
-    for (const pattern of allowedOrigins) {
-      if (pattern === origin) return true;
-      if (pattern.includes("*")) {
-        const escaped = pattern
-          .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-          .replace(/\*/g, "[a-zA-Z0-9-]+");
-        if (new RegExp(`^${escaped}$`).test(origin)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
+  const isOriginAllowed = createOriginChecker(deps.config);
 
   // CORS: allow WEB_ORIGIN and configured CORS_ORIGIN entries, credentials true, no wildcard
   await app.register(fastifyCors, {

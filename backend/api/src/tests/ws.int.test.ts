@@ -255,6 +255,50 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
     expect(errorStatus).toBe(403);
   });
 
+  it("allows WEB_ORIGIN and CORS_ORIGIN entries on /ws and rejects unknown or missing Origin with 403", async () => {
+    const corsApp = await buildApp(
+      {
+        db: appPool,
+        valkey,
+        config: {
+          ...config,
+          CORS_ORIGIN: "https://chat.empulz.com, https://*.vercel.app",
+        },
+      },
+      { logger: false },
+    );
+    const corsAddr = await corsApp.listen({ port: 0, host: "127.0.0.1" });
+    const corsWsUrl = corsAddr.replace(/^http/, "ws") + "/ws";
+
+    const rejectStatus = (headers?: Record<string, string>) =>
+      new Promise<number | string>((resolve) => {
+        const ws = new WebSocket(corsWsUrl, headers ? { headers } : undefined);
+        ws.on("unexpected-response", (_req, res) => {
+          resolve(res.statusCode ?? 0);
+          ws.terminate();
+        });
+        ws.on("error", (err) => {
+          resolve(err.message);
+        });
+      });
+
+    try {
+      const webClient = await WsTestClient.connect(corsWsUrl, config.WEB_ORIGIN);
+      webClient.close();
+
+      const corsClient = await WsTestClient.connect(corsWsUrl, "https://chat.empulz.com");
+      corsClient.close();
+
+      const wildcardClient = await WsTestClient.connect(corsWsUrl, "https://preview-1.vercel.app");
+      wildcardClient.close();
+
+      expect(await rejectStatus({ Origin: "https://evil.attacker" })).toBe(403);
+      expect(await rejectStatus()).toBe(403);
+    } finally {
+      await corsApp.close();
+    }
+  });
+
   it("no auth frame in 5 s -> 4401", async () => {
     const client = await WsTestClient.connect(wsUrl, config.WEB_ORIGIN);
     const closed = await client.waitForClose(7500);
